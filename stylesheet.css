@@ -1,0 +1,208 @@
+/* The strip replaces QQ's native titlebar controls visually.
+ * Colors are fixed per QQ window style; no runtime sampling is needed. */
+.qq-wsl-strip {
+    background-color: #f2f2f2;
+    border-radius: 12px;
+}
+
+/* Normal dark QQ windows use a #595959 titlebar. */
+.qq-wsl-strip.qq-wsl-dark {
+    background-color: #595959;
+}
+
+/* Settings and other secondary "light" windows use a flat #f5f5f5 header. */
+.qq-wsl-strip.qq-wsl-panel {
+    background-color: #f5f5f5;
+}
+
+/* Dark settings panel uses a near-black header. */
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-panel {
+    background-color: #111111;
+}
+
+/* QQ's login header is a lavender/dark-purple gradient, not a flat
+ * titlebar color. Match it so the mask does not read as a black bar. */
+.qq-wsl-strip.qq-wsl-login {
+    background-color: #f7f0fc;
+}
+
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-login {
+    background-color: #231623;
+    background-gradient-direction: vertical;
+    background-gradient-start: #231623;
+    background-gradient-end: #20151e;
+}
+
+/* 24px hit area; the 16px icon is right-aligned inside it. */
+.qq-wsl-button {
+    background-color: transparent;
+    border: none;
+    border-radius: 999px;
+    padding: 0;
+    min-width: 0;
+    min-height: 0;
+    box-shadow: none;
+}
+
+.qq-wsl-button:hover,
+.qq-wsl-button:active,
+.qq-wsl-button:focus {
+    background-color: transparent;
+    box-shadow: none;
+}
+
+.qq-wsl-icon {
+    background-color: transparent;
+    background-repeat: no-repeat;
+}
+
+
+/* Transparent input layer above the window; buttons drive the visual hover
+ * and click states without letting QQ's native tooltip/hover receive events. */
+.qq-wsl-input {
+    background-color: transparent;
+}
+
+.qq-wsl-input-button {
+    background-color: transparent;
+    border: none;
+    border-radius: 999px;
+    padding: 0;
+    min-width: 0;
+    min-height: 0;
+    box-shadow: none;
+}
+
+.qq-wsl-input-button:hover,
+.qq-wsl-input-button:active,
+.qq-wsl-input-button:focus {
+    background-color: transparent;
+    box-shadow: none;
+}
+
+/* Focused window: colored buttons. */
+.qq-wsl-min .qq-wsl-icon {
+    background-image: url("./assets/svg-min.svg");
+}
+
+.qq-wsl-min:hover .qq-wsl-icon {
+    background-image: url("./assets/svg-min-hover.svg");
+}
+
+.qq-wsl-min:active .qq-wsl-icon {
+    background-image: url("./assets/svg-min-active.svg");
+}
+
+.qq-wsl-max .qq-wsl-icon {
+    background-image: url("./assets/svg-max.svg");
+}
+
+.qq-wsl-max:hover .qq-wsl-icon {
+    background-image: url("./assets/svg-max-hover.svg");
+}
+
+.qq-wsl-max:active .qq-wsl-icon {
+    background-image: url("./assets/svg-max-active.svg");
+}
+
+.qq-wsl-maximized .qq-wsl-max:hover .qq-wsl-icon {
+    background-image: url("./assets/svg-unmax-hover.svg");
+}
+
+.qq-wsl-maximized .qq-wsl-max:active .qq-wsl-icon {
+    background-image: url("./assets/svg-unmax-active.svg");
+}
+
+.qq-wsl-close .qq-wsl-icon {
+    background-image: url("./assets/svg-close.svg");
+}
+
+.qq-wsl-close:hover .qq-wsl-icon {
+    background-image: url("./assets/svg-close-hover.svg");
+}
+
+.qq-wsl-close:active .qq-wsl-icon {
+    background-image: url("./assets/svg-close-active.svg");
+}
+
+/* Unfocused window: grayscale buttons. */
+.qq-wsl-inactive .qq-wsl-min .qq-wsl-icon,
+.qq-wsl-inactive .qq-wsl-max .qq-wsl-icon,
+.qq-wsl-inactive .qq-wsl-close .qq-wsl-icon {
+    background-image: url("./assets/svg-generic-nonfocused.svg");
+}
+
+.qq-wsl-inactive .qq-wsl-min:hover .qq-wsl-icon,
+.qq-wsl-inactive .qq-wsl-min:active .qq-wsl-icon {
+    background-image: url("./assets/svg-min-nonfocused-hover.svg");
+}
+
+.qq-wsl-inactive .qq-wsl-max:hover .qq-wsl-icon,
+.qq-wsl-inactive .qq-wsl-max:active .qq-wsl-icon {
+    background-image: url("./assets/svg-max-nonfocused-hover.svg");
+}
+
+.qq-wsl-inactive .qq-wsl-close:hover .qq-wsl-icon,
+.qq-wsl-inactive .qq-wsl-close:active .qq-wsl-icon {
+    background-image: url("./assets/svg-close-nonfocused-hover.svg");
+}
+
+.qq-wsl-inactive.qq-wsl-maximized .qq-wsl-max:hover .qq-wsl-icon,
+.qq-wsl-inactive.qq-wsl-maximized .qq-wsl-max:active .qq-wsl-icon {
+    background-image: url("./assets/svg-max-is-maximized-nonfocused-hover.svg");
+}
+
+/* Unfocused dark window. */
+.qq-wsl-dark.qq-wsl-inactive .qq-wsl-min .qq-wsl-icon,
+.qq-wsl-dark.qq-wsl-inactive .qq-wsl-max .qq-wsl-icon,
+.qq-wsl-dark.qq-wsl-inactive .qq-wsl-close .qq-wsl-icon {
+    background-image: url("./assets/svg-generic-dark-nonfocused.svg");
+}
+
+.qq-wsl-dark.qq-wsl-inactive .qq-wsl-min:hover .qq-wsl-icon,
+.qq-wsl-dark.qq-wsl-inactive .qq-wsl-min:active .qq-wsl-icon {
+    background-image: url("./assets/svg-min-dark-nonfocused-hover.svg");
+}
+
+.qq-wsl-dark.qq-wsl-inactive .qq-wsl-max:hover .qq-wsl-icon,
+.qq-wsl-dark.qq-wsl-inactive .qq-wsl-max:active .qq-wsl-icon {
+    background-image: url("./assets/svg-max-dark-nonfocused-hover.svg");
+}
+
+.qq-wsl-dark.qq-wsl-inactive .qq-wsl-close:hover .qq-wsl-icon,
+.qq-wsl-dark.qq-wsl-inactive .qq-wsl-close:active .qq-wsl-icon {
+    background-image: url("./assets/svg-close-dark-nonfocused-hover.svg");
+}
+
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-maximized .qq-wsl-max:hover .qq-wsl-icon,
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-maximized .qq-wsl-max:active .qq-wsl-icon {
+    background-image: url("./assets/svg-max-is-maximized-dark-nonfocused-hover.svg");
+}
+
+/* Medium-dark titlebars: WhiteSur's #5d5d5d inactive gray has almost no
+ * contrast on QQ's #595959 titlebar, so use a lighter gray variant. */
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-inactive-medium .qq-wsl-min .qq-wsl-icon,
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-inactive-medium .qq-wsl-max .qq-wsl-icon,
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-inactive-medium .qq-wsl-close .qq-wsl-icon {
+    background-image: url("./assets/svg-generic-dark-medium-nonfocused.svg");
+}
+
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-inactive-medium .qq-wsl-min:hover .qq-wsl-icon,
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-inactive-medium .qq-wsl-min:active .qq-wsl-icon {
+    background-image: url("./assets/svg-min-dark-medium-nonfocused-hover.svg");
+}
+
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-inactive-medium .qq-wsl-max:hover .qq-wsl-icon,
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-inactive-medium .qq-wsl-max:active .qq-wsl-icon {
+    background-image: url("./assets/svg-max-dark-medium-nonfocused-hover.svg");
+}
+
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-inactive-medium .qq-wsl-close:hover .qq-wsl-icon,
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-inactive-medium .qq-wsl-close:active .qq-wsl-icon {
+    background-image: url("./assets/svg-close-dark-medium-nonfocused-hover.svg");
+}
+
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-inactive-medium.qq-wsl-maximized .qq-wsl-max:hover .qq-wsl-icon,
+.qq-wsl-dark.qq-wsl-inactive.qq-wsl-inactive-medium.qq-wsl-maximized .qq-wsl-max:active .qq-wsl-icon {
+    background-image: url("./assets/svg-max-is-maximized-dark-medium-nonfocused-hover.svg");
+}

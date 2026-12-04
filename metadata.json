@@ -1,0 +1,10 @@
+{
+  "uuid": "qq-whitesur-lights@snail",
+  "name": "QQ WhiteSur 交通灯",
+  "description": "在 QQ 窗口右上角绘制 WhiteSur 风格交通灯按钮，不修改 QQ，不注入任何代码。",
+  "shell-version": [
+    "50"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.qq-whitesur-lights",
+  "version": 20
+}
