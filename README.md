@@ -48,11 +48,9 @@ cd ~/GitHub/qq-whitesur-lights
 
 ## 原理
 
-扩展通过 `Meta.Window.get_frame_rect()` 获取 QQ 窗口位置。交通灯圆点仍由 `global.windowGroup` 里的覆盖层绘制；同时在 QQ 的 X11 surface actor 上挂一个 `Shell.GLSLEffect` 遮罩 shader，用纹理归一化坐标在右上角填充标题栏颜色。这样即使左右缩放时覆盖层慢一帧，原生按钮也已经被 shader 盖住，不会再闪出来。透明输入层仍放在 `Main.uiGroup` 中，用来拦截原生按钮的 hover 和点击。
+扩展通过 `Meta.Window.get_frame_rect()` 获取 QQ 窗口位置，把一块和标题栏同色的遮罩条以及三个 `St.Button` 放到 `global.windowGroup` 中，并用 `set_child_above_sibling()` 让它紧跟对应的 QQ 窗口。遮罩条盖住 QQ 原生的最小化/最大化/关闭按钮，三个按钮负责点击操作。
 
 标题栏颜色按窗口类型写死：主窗口、设置面板/轻量窗口、登录窗口分别使用不同的固定颜色。设置面板通过 `Meta.Window.get_min_size()`（QQ 设置窗口没有最小尺寸限制，主窗口最小 820×580）和窗口标题识别，不做截图取色。
-
-Rounded Window Corners Reborn 在 X11 下把圆角 shader 加在窗口 actor 的第一个子 actor（QQ 的 surface）上。本扩展的遮罩 shader 也挂在同一个 surface 上，但只覆盖右侧 12% 宽度、顶部 12–39px 的区域，避开圆角和 1px 边框。
 
 QQ 的进程、文件、签名和内存都看不到这个扩展。
 

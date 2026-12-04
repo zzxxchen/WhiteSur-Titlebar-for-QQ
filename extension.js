@@ -1,10 +1,7 @@
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import Cogl from 'gi://Cogl';
 import GLib from 'gi://GLib';
-import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
-import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 const BUTTONS = [
@@ -12,83 +9,6 @@ const BUTTONS = [
     {styleClass: 'qq-wsl-max', action: 'maximize'},
     {styleClass: 'qq-wsl-close', action: 'close'},
 ];
-
-const MASK_EFFECT_NAME = 'qq-wsl-mask';
-
-function rgba(r, g, b) {
-    return [r / 255, g / 255, b / 255, 1.0];
-}
-
-const MASK_COLORS = {
-    lightMain: rgba(242, 242, 242),
-    lightPanel: rgba(245, 245, 245),
-    lightLogin: rgba(247, 240, 252),
-    darkMain: rgba(89, 89, 89),
-    darkPanel: rgba(17, 17, 17),
-    darkLoginTop: rgba(35, 22, 35),
-    darkLoginBottom: rgba(32, 21, 30),
-};
-
-const MaskEffect = GObject.registerClass({}, class MaskEffect extends Shell.GLSLEffect {
-    vfunc_build_pipeline() {
-        this.add_glsl_snippet(Cogl.SnippetHook.FRAGMENT, `
-uniform float qqMaskX1;
-uniform float qqMaskX2;
-uniform float qqMaskY1;
-uniform float qqMaskY2;
-uniform vec4 qqMaskColorTop;
-uniform vec4 qqMaskColorBottom;
-`, `
-void main() {
-    vec2 uv = cogl_tex_coord0_in.xy;
-
-    if (uv.x >= qqMaskX1 && uv.x <= qqMaskX2 &&
-        uv.y >= qqMaskY1 && uv.y <= qqMaskY2) {
-        float t = clamp((uv.y - qqMaskY1) /
-            max(qqMaskY2 - qqMaskY1, 0.0001), 0.0, 1.0);
-        cogl_color_out = mix(qqMaskColorTop, qqMaskColorBottom, t);
-    }
-}
-`, false);
-    }
-
-    _location(name) {
-        if (!this._locations)
-            this._locations = {};
-
-        if (this._locations[name] === undefined) {
-            try {
-                this._locations[name] = this.get_uniform_location(name);
-            } catch {
-                this._locations[name] = null;
-            }
-        }
-
-        return this._locations[name];
-    }
-
-    _setFloat(name, count, value) {
-        const location = this._location(name);
-        if (location === null || location === undefined)
-            return;
-
-        try {
-            this.set_uniform_float(location, count, value);
-        } catch {
-            // The shader may not be realized yet.
-        }
-    }
-
-    updateUniforms(x1, y1, y2, top, bottom) {
-        this._setFloat('qqMaskX1', 1, [x1]);
-        this._setFloat('qqMaskX2', 1, [0.998]);
-        this._setFloat('qqMaskY1', 1, [y1]);
-        this._setFloat('qqMaskY2', 1, [y2]);
-        this._setFloat('qqMaskColorTop', 4, top);
-        this._setFloat('qqMaskColorBottom', 4, bottom);
-        this.queue_repaint();
-    }
-});
 
 class TrafficLightOverlay {
     constructor(metaWindow, settings) {
@@ -100,9 +20,6 @@ class TrafficLightOverlay {
         this._connections = [];
         this._isLoginWindow = false;
         this._isPanelWindow = false;
-        this._maskEffect = null;
-        this._maskSurface = null;
-        this._maskSurfaceSizeId = 0;
         this.onDestroyed = null;
 
         if (!this._windowActor)
@@ -196,13 +113,8 @@ class TrafficLightOverlay {
         this._connect(this._metaWindow, 'notify::maximized-vertically',
             () => this._syncButtonState());
         this._connect(this._windowActor, 'notify::visible', () => this.syncVisibility());
-        this._connect(this._windowActor, 'notify::size', () => this._syncGeometry());
-        this._connect(this._windowActor, 'notify::position', () => this._syncGeometry());
-        this._connect(this._windowActor, 'notify::first-child',
-            () => this._attachMaskEffect());
         this._connect(this._windowActor, 'destroy', () => this.destroy());
 
-        this._attachMaskEffect();
         this._updateWindowKind();
         this._updateTheme();
         this._syncButtonState();
@@ -215,78 +127,6 @@ class TrafficLightOverlay {
         const id = object.connect(signal, callback);
         this._connections.push([object, id]);
         return id;
-    }
-
-    _attachMaskEffect() {
-        if (this._destroyed)
-            return;
-
-        const surface = this._windowActor.get_first_child();
-        if (!surface || surface === this._maskSurface)
-            return;
-
-        this._removeMaskEffect();
-        this._maskSurface = surface;
-
-        try {
-            this._maskEffect = new MaskEffect();
-            surface.add_effect_with_name(MASK_EFFECT_NAME, this._maskEffect);
-            this._maskSurfaceSizeId = surface.connect(
-                'notify::size', () => this._updateMaskEffect());
-            this._updateMaskEffect();
-        } catch (error) {
-            console.error(`[qq-whitesur-lights] 无法创建遮罩 shader: ${error}`);
-            this._maskEffect = null;
-        }
-    }
-
-    _removeMaskEffect() {
-        if (this._maskSurfaceSizeId && this._maskSurface) {
-            try {
-                this._maskSurface.disconnect(this._maskSurfaceSizeId);
-            } catch {
-                // The surface may already be gone.
-            }
-            this._maskSurfaceSizeId = 0;
-        }
-
-        if (this._maskEffect && this._maskSurface) {
-            try {
-                this._maskSurface.remove_effect_by_name(MASK_EFFECT_NAME);
-            } catch {
-                // The surface may already be gone.
-            }
-        }
-
-        this._maskEffect = null;
-        this._maskSurface = null;
-    }
-
-    _updateMaskEffect() {
-        if (!this._maskEffect || !this._maskSurface)
-            return;
-
-        const dark = this._actor.has_style_class_name('qq-wsl-dark');
-        let top;
-        let bottom;
-
-        if (this._isLoginWindow) {
-            top = dark ? MASK_COLORS.darkLoginTop : MASK_COLORS.lightLogin;
-            bottom = dark ? MASK_COLORS.darkLoginBottom : MASK_COLORS.lightLogin;
-        } else if (this._isPanelWindow) {
-            top = bottom = dark ?
-                MASK_COLORS.darkPanel : MASK_COLORS.lightPanel;
-        } else {
-            top = bottom = dark ?
-                MASK_COLORS.darkMain : MASK_COLORS.lightMain;
-        }
-
-        const height = Math.max(1, this._maskSurface.height);
-        const y1 = Math.min(1, 13 / height);
-        const y2 = Math.min(1, 36 / height);
-        const x1 = this._isLoginWindow ? 0.93 : 0.88;
-
-        this._maskEffect.updateUniforms(x1, y1, y2, top, bottom);
     }
 
     _setClass(name, enabled) {
@@ -346,7 +186,6 @@ class TrafficLightOverlay {
         this._setClass('qq-wsl-panel', panel);
         this._syncButtonVisibility();
         this._updateInactiveTone();
-        this._updateMaskEffect();
 
         if (this._buttonSize !== undefined)
             this._syncGeometry();
@@ -374,7 +213,6 @@ class TrafficLightOverlay {
             settings.color_scheme === St.SystemColorScheme.PREFER_DARK;
         this._setClass('qq-wsl-dark', dark);
         this._updateInactiveTone();
-        this._updateMaskEffect();
     }
 
     _syncButtonState() {
@@ -557,8 +395,6 @@ class TrafficLightOverlay {
                 );
             }
         });
-
-        this._updateMaskEffect();
     }
 
     _isInputOccluded(rect, width) {
@@ -622,9 +458,6 @@ class TrafficLightOverlay {
 
         this._actor.visible = visible;
 
-        if (this._maskEffect)
-            this._maskEffect.enabled = visible;
-
         const rect = this._metaWindow.get_frame_rect();
         const inputVisible = visible &&
             !this._overviewActive &&
@@ -671,7 +504,6 @@ class TrafficLightOverlay {
         }
         this._connections = [];
 
-        this._removeMaskEffect();
         this._actor.destroy();
         this._inputActor.destroy();
 
