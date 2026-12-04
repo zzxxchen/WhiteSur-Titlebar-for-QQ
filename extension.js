@@ -1,5 +1,6 @@
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
@@ -20,6 +21,8 @@ class TrafficLightOverlay {
         this._connections = [];
         this._isLoginWindow = false;
         this._isPanelWindow = false;
+        this._surfaceActor = null;
+        this._surfaceSizeId = 0;
         this.onDestroyed = null;
 
         if (!this._windowActor)
@@ -58,7 +61,20 @@ class TrafficLightOverlay {
             return button;
         });
 
-        global.windowGroup.add_child(this._actor);
+        this._visualContainer = new St.Widget({
+            reactive: false,
+            can_focus: false,
+            x_expand: false,
+            y_expand: false,
+        });
+        this._visualContainer.add_child(this._actor);
+        this._visualAlignConstraint = new Clutter.AlignConstraint({
+            source: this._windowActor,
+            align_axis: Clutter.AlignAxis.X_AXIS,
+            factor: 1.0,
+        });
+        this._visualContainer.add_constraint(this._visualAlignConstraint);
+        this._attachToSurface();
 
         // Input layer: shell actors in windowGroup do not reliably block the
         // native button hover/clicks, so use a transparent actor in uiGroup.
@@ -113,8 +129,13 @@ class TrafficLightOverlay {
         this._connect(this._metaWindow, 'notify::maximized-vertically',
             () => this._syncButtonState());
         this._connect(this._windowActor, 'notify::visible', () => this.syncVisibility());
+        this._connect(this._windowActor, 'notify::size', () => this._syncGeometry());
+        this._connect(this._windowActor, 'notify::position', () => this._syncGeometry());
+        this._connect(this._windowActor, 'notify::first-child',
+            () => this._attachToSurface());
         this._connect(this._windowActor, 'destroy', () => this.destroy());
 
+        this._attachToSurface();
         this._updateWindowKind();
         this._updateTheme();
         this._syncButtonState();
@@ -127,6 +148,41 @@ class TrafficLightOverlay {
         const id = object.connect(signal, callback);
         this._connections.push([object, id]);
         return id;
+    }
+
+    _attachToSurface() {
+        if (this._destroyed)
+            return;
+
+        const surface = this._windowActor.get_first_child();
+        if (!surface || surface === this._surfaceActor)
+            return;
+
+        if (this._surfaceSizeId) {
+            try {
+                this._surfaceActor.disconnect(this._surfaceSizeId);
+            } catch {
+                // The old surface may already be gone.
+            }
+            this._surfaceSizeId = 0;
+        }
+
+        if (this._visualContainer.get_parent()) {
+            try {
+                this._visualContainer.get_parent()
+                    .remove_child(this._visualContainer);
+            } catch {
+                // The old surface may already be gone.
+            }
+        }
+
+        this._surfaceActor = surface;
+        this._visualAlignConstraint.source = surface;
+        surface.add_child(this._visualContainer);
+        this._surfaceSizeId = surface.connect(
+            'notify::size', () => this._syncGeometry());
+        this._syncGeometry();
+        this.raise();
     }
 
     _setClass(name, enabled) {
@@ -351,20 +407,32 @@ class TrafficLightOverlay {
     }
 
     _syncGeometry() {
-        if (this._destroyed)
+        if (this._destroyed || this._maskTop === undefined)
             return;
 
         const rect = this._metaWindow.get_frame_rect();
+        const buffer = this._metaWindow.get_buffer_rect();
         const visualWidth = this._effectiveMaskWidth(rect);
         const inputWidth = this._effectiveInputWidth(rect);
-        const visualX = Math.round(rect.x + rect.width - visualWidth);
         const inputX = Math.round(rect.x + rect.width - inputWidth);
-        const y = Math.round(rect.y + this._maskTop);
 
-        this._actor.set_size(
-            Math.max(1, visualWidth - this._maskInset),
-            this._maskHeight);
-        this._actor.set_position(visualX, y);
+        if (this._surfaceActor) {
+            const frameRight = rect.x + rect.width;
+            const bufferRight = buffer.x + buffer.width;
+            const shadowRight = bufferRight - frameRight;
+            const frameTop = rect.y - buffer.y;
+
+            this._visualContainer.set_width(
+                Math.max(1, visualWidth + shadowRight));
+            this._visualContainer.set_height(this._maskHeight);
+            this._visualContainer.set_y(frameTop + this._maskTop);
+
+            this._actor.set_size(
+                Math.max(1, visualWidth - this._maskInset),
+                this._maskHeight);
+            this._actor.set_position(0, 0);
+        }
+
         // The input layer is invisible, so it can cover the full width
         // including the last pixel at the window edge. Otherwise QQ's
         // native close button can still receive hover at that edge.
@@ -456,6 +524,7 @@ class TrafficLightOverlay {
             this._windowActor.visible &&
             !this._overviewActive;
 
+        this._visualContainer.visible = visible;
         this._actor.visible = visible;
 
         const rect = this._metaWindow.get_frame_rect();
@@ -478,14 +547,15 @@ class TrafficLightOverlay {
     }
 
     raise() {
-        if (this._destroyed || !this._actor.get_parent())
+        if (this._destroyed || !this._surfaceActor ||
+            !this._visualContainer.get_parent())
             return;
 
         try {
-            global.windowGroup.set_child_above_sibling(
-                this._actor, this._windowActor);
+            this._surfaceActor.set_child_above_sibling(
+                this._visualContainer, null);
         } catch {
-            // The window actor may already be unmanaging.
+            // The surface actor may already be unmanaging.
         }
     }
 
@@ -504,8 +574,25 @@ class TrafficLightOverlay {
         }
         this._connections = [];
 
-        this._actor.destroy();
-        this._inputActor.destroy();
+        if (this._surfaceSizeId && this._surfaceActor) {
+            try {
+                this._surfaceActor.disconnect(this._surfaceSizeId);
+            } catch {
+                // The surface may already be gone.
+            }
+            this._surfaceSizeId = 0;
+        }
+
+        try {
+            this._visualContainer.destroy();
+        } catch {
+            // The surface may already have destroyed its children.
+        }
+        try {
+            this._inputActor.destroy();
+        } catch {
+            // The shell may already be shutting down.
+        }
 
         if (this.onDestroyed)
             this.onDestroyed();

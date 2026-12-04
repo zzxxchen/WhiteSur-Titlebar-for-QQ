@@ -48,7 +48,7 @@ cd ~/GitHub/qq-whitesur-lights
 
 ## 原理
 
-扩展通过 `Meta.Window.get_frame_rect()` 获取 QQ 窗口位置，把一块和标题栏同色的遮罩条以及三个 `St.Button` 放到 `global.windowGroup` 中，并用 `set_child_above_sibling()` 让它紧跟对应的 QQ 窗口。遮罩条盖住 QQ 原生的最小化/最大化/关闭按钮，三个按钮负责点击操作。
+扩展通过 `Meta.Window.get_frame_rect()` 获取 QQ 窗口位置。视觉层作为 QQ X11 surface actor 的子 actor，用 `Clutter.AlignConstraint` 对齐到 surface 右边缘。surface 的尺寸和纹理一起变化，所以上下缩放不会闪；透明输入层仍放在 `Main.uiGroup` 中，用来拦截原生按钮的 hover 和点击。
 
 标题栏颜色按窗口类型写死：主窗口、设置面板/轻量窗口、登录窗口分别使用不同的固定颜色。设置面板通过 `Meta.Window.get_min_size()`（QQ 设置窗口没有最小尺寸限制，主窗口最小 820×580）和窗口标题识别，不做截图取色。
 
