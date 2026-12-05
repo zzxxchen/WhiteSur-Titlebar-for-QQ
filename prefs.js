@@ -13,6 +13,8 @@ const METRIC_KEYS = [
     'input-height',
     'corner-radius',
     'mask-inset',
+    'resize-extra-width',
+    'resize-extra-right',
 ];
 
 function addSpinRow(group, settings, key, title, subtitle, lower, upper) {
@@ -74,6 +76,10 @@ export default class QQWhiteSurLightsPreferences extends ExtensionPreferences {
             '遮罩圆角', '和 Rounded Window Corners Reborn 的圆角半径保持一致，默认 12', 0, 30);
         addSpinRow(maskGroup, settings, 'mask-inset',
             '遮罩边缘内缩', '避免盖住 Rounded Window Corners 的 1px 边框，默认 1', 0, 8);
+        addSpinRow(maskGroup, settings, 'resize-extra-width',
+            '缩放时向左扩展', '左右拖动缩放时额外盖住左侧区域，缓解原生按钮闪现；0 表示关闭', 0, 800);
+        addSpinRow(maskGroup, settings, 'resize-extra-right',
+            '缩放时向右扩展', '向右扩展会画出窗口边缘，通常保持 0', 0, 200);
 
         const windowGroup = new Adw.PreferencesGroup({
             title: '窗口匹配',

@@ -23,6 +23,10 @@ class TrafficLightOverlay {
         this._isPanelWindow = false;
         this._surfaceActor = null;
         this._surfaceSizeId = 0;
+        this._resizing = false;
+        this._resizeResetSource = 0;
+        this._resizeExtraLeft = 0;
+        this._resizeExtraRight = 0;
         this.onDestroyed = null;
 
         if (!this._windowActor)
@@ -135,6 +139,15 @@ class TrafficLightOverlay {
             () => this._attachToSurface());
         this._connect(this._windowActor, 'destroy', () => this.destroy());
 
+        // The overlay is laid out one frame behind the surface during a
+        // horizontal resize, which briefly exposes QQ's native buttons.
+        // Lengthen the mask only while a horizontal resize is in progress,
+        // so the idle titlebar is unchanged.
+        this._connect(global.display, 'grab-op-begin',
+            (_display, window, op) => this._onGrabOp(window, op, true));
+        this._connect(global.display, 'grab-op-end',
+            (_display, window, op) => this._onGrabOp(window, op, false));
+
         this._attachToSurface();
         this._updateWindowKind();
         this._updateTheme();
@@ -148,6 +161,66 @@ class TrafficLightOverlay {
         const id = object.connect(signal, callback);
         this._connections.push([object, id]);
         return id;
+    }
+
+    _onGrabOp(window, op, begin) {
+        if (this._destroyed || window !== this._metaWindow)
+            return;
+
+        if (begin) {
+            if (!this._isHorizontalResize(op))
+                return;
+
+            this._cancelResizeReset();
+            this._resizing = true;
+            this._syncGeometry();
+            return;
+        }
+
+        if (!this._resizing)
+            return;
+
+        // Keep the extended mask for a couple of frames after the pointer
+        // is released, so the final allocation can catch up before the
+        // titlebar returns to its normal width.
+        this._cancelResizeReset();
+        this._resizeResetSource = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT, 150, () => {
+                this._resizeResetSource = 0;
+                this._resizing = false;
+                this._syncGeometry();
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    _cancelResizeReset() {
+        if (!this._resizeResetSource)
+            return;
+
+        try {
+            GLib.source_remove(this._resizeResetSource);
+        } catch {
+            // The source may already have fired.
+        }
+        this._resizeResetSource = 0;
+    }
+
+    _isHorizontalResize(op) {
+        // Strip META_GRAB_OP_WINDOW_FLAG_UNCONSTRAINED so corner/east/west
+        // resizes compare equal to the plain enum values.
+        op &= ~1024;
+
+        switch (op) {
+        case Meta.GrabOp.RESIZING_E:
+        case Meta.GrabOp.RESIZING_W:
+        case Meta.GrabOp.RESIZING_NE:
+        case Meta.GrabOp.RESIZING_NW:
+        case Meta.GrabOp.RESIZING_SE:
+        case Meta.GrabOp.RESIZING_SW:
+            return true;
+        default:
+            return false;
+        }
     }
 
     _attachToSurface() {
@@ -343,6 +416,10 @@ class TrafficLightOverlay {
             this._settings.get_int('corner-radius'));
         this._maskInset = Math.max(0,
             this._settings.get_int('mask-inset'));
+        this._resizeExtraLeft = Math.max(0,
+            this._settings.get_int('resize-extra-width'));
+        this._resizeExtraRight = Math.max(0,
+            this._settings.get_int('resize-extra-right'));
 
         this._buttonSize = this._dotSize + this._dotGap;
         this._groupWidth = this._buttonSize * this._buttons.length;
@@ -414,7 +491,16 @@ class TrafficLightOverlay {
         const buffer = this._metaWindow.get_buffer_rect();
         const visualWidth = this._effectiveMaskWidth(rect);
         const inputWidth = this._effectiveInputWidth(rect);
-        const inputX = Math.round(rect.x + rect.width - inputWidth);
+        // Never extend past the window's left edge, otherwise a narrow
+        // settings window would show the mask bar on the desktop.
+        const extraLeft = this._resizing
+            ? Math.min(this._resizeExtraLeft,
+                Math.max(0, rect.width - visualWidth))
+            : 0;
+        const extraRight = this._resizing ? this._resizeExtraRight : 0;
+        const extendedWidth = visualWidth + extraLeft + extraRight;
+        const inputX = Math.round(
+            rect.x + rect.width - inputWidth - extraLeft);
 
         if (this._surfaceActor) {
             const frameRight = rect.x + rect.width;
@@ -423,26 +509,31 @@ class TrafficLightOverlay {
             const frameTop = rect.y - buffer.y;
 
             this._visualContainer.set_width(
-                Math.max(1, visualWidth + shadowRight));
+                Math.max(1, extendedWidth + shadowRight));
             this._visualContainer.set_height(this._maskHeight);
             this._visualContainer.set_y(frameTop + this._maskTop);
 
             this._actor.set_size(
-                Math.max(1, visualWidth - this._maskInset),
+                Math.max(1, extendedWidth - this._maskInset),
                 this._maskHeight);
-            this._actor.set_position(0, 0);
+            // The actor's right edge stays where the base mask ends; the
+            // extra width is added to the left, and any right extension
+            // pushes the actor past the window edge only while resizing.
+            this._actor.set_position(extraRight, 0);
         }
 
         // The input layer is invisible, so it can cover the full width
         // including the last pixel at the window edge. Otherwise QQ's
         // native close button can still receive hover at that edge.
         this._inputActor.set_size(
-            Math.max(1, inputWidth),
+            Math.max(1, inputWidth + extraLeft + extraRight),
             this._inputHeight);
         this._inputActor.set_position(inputX, rect.y);
 
-        const visualGroupX = visualWidth - this._rightMargin - this._groupWidth;
-        const inputGroupX = inputWidth - this._rightMargin - this._groupWidth;
+        const visualGroupX = visualWidth + extraLeft -
+            this._rightMargin - this._groupWidth;
+        const inputGroupX = inputWidth + extraLeft -
+            this._rightMargin - this._groupWidth;
         const buttonY = Math.round((this._maskHeight - this._buttonSize) / 2);
 
         this._buttons.forEach((button, index) => {
@@ -453,7 +544,9 @@ class TrafficLightOverlay {
                 // Cover QQ's whole native close hover area with the reactive
                 // button. A transparent container alone does not reliably
                 // block pointer events outside its child buttons.
-                button.set_size(Math.max(1, inputWidth), this._inputHeight);
+                button.set_size(
+                    Math.max(1, inputWidth + extraLeft + extraRight),
+                    this._inputHeight);
                 button.set_position(0, 0);
             } else {
                 button.set_size(this._buttonSize, this._buttonSize);
@@ -564,6 +657,7 @@ class TrafficLightOverlay {
             return;
 
         this._destroyed = true;
+        this._cancelResizeReset();
 
         for (const [object, id] of this._connections) {
             try {
@@ -652,6 +746,8 @@ export default class QQWhiteSurLightsExtension extends Extension {
             'input-height',
             'corner-radius',
             'mask-inset',
+            'resize-extra-width',
+            'resize-extra-right',
         ]) {
             this._settingsConnections.push(
                 this._settings.connect(`changed::${key}`, () => {

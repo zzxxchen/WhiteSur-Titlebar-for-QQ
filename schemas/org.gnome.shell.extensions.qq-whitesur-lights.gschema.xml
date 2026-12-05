@@ -56,6 +56,18 @@
       <summary>遮罩边缘内缩</summary>
       <description>从窗口右边内缩的像素数，避免盖住 Rounded Window Corners 的 1px 边框。</description>
     </key>
+    <key name="resize-extra-width" type="i">
+      <default>240</default>
+      <range min="0" max="800"/>
+      <summary>缩放时向左扩展遮罩</summary>
+      <description>左右缩放窗口时，在遮罩左侧额外延伸的像素数。覆盖层可能比 surface 晚一帧，加长遮罩可以盖住因此露出的原生按钮。设为 0 可关闭。</description>
+    </key>
+    <key name="resize-extra-right" type="i">
+      <default>0</default>
+      <range min="0" max="200"/>
+      <summary>缩放时向右扩展遮罩</summary>
+      <description>左右缩放窗口时，在遮罩右侧额外延伸的像素数。向右扩展会画出窗口边缘，只建议在测试向右拖动仍闪时临时开启。</description>
+    </key>
     <key name="window-classes" type="s">
       <default>'QQ,linuxqq'</default>
       <summary>QQ 窗口类名</summary>
