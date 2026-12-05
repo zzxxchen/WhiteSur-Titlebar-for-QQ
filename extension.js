@@ -1222,6 +1222,25 @@ export default class QQWhiteSurLightsExtension extends Extension {
     }
 
     _isTargetWindow(metaWindow) {
+        // QQ's profile card and other transient popups are not windows that
+        // should get traffic-light controls. The profile card is a toolbar
+        // window titled "资料卡"; skip it before matching the QQ class.
+        try {
+            const type = metaWindow.get_window_type();
+            if (type === Meta.WindowType.TOOLBAR ||
+                type === Meta.WindowType.MENU ||
+                type === Meta.WindowType.POPUP_MENU ||
+                type === Meta.WindowType.DROPDOWN_MENU ||
+                type === Meta.WindowType.TOOLTIP)
+                return false;
+        } catch {
+            // Some window types may not be available on older Meta versions.
+        }
+
+        const title = metaWindow.get_title() || '';
+        if (/资料卡|个人资料|profile\s*card/i.test(title))
+            return false;
+
         const configured = this._settings.get_string('window-classes')
             .split(',')
             .map(value => value.trim().toLowerCase())
