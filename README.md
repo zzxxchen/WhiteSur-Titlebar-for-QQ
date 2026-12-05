@@ -59,6 +59,6 @@ cd ~/GitHub/qq-whitesur-lights
 
 ## 许可证与署名
 
-扩展代码使用 MIT License，见 [LICENSE](LICENSE)。
+扩展代码和 SVG 素材均使用 MIT License，见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
 
-SVG 交通灯素材来自 [vinceliuice/WhiteSur-gtk-theme](https://github.com/vinceliuice/WhiteSur-gtk-theme)（GPL-3.0）。由于发布包包含这些 GPL-3.0 素材，发布包整体按 GPL-3.0 兼容方式分发；代码部分仍保留 MIT。WhiteSur 是 vinceliuice 的 GTK 主题，本扩展与其无隶属关系。QQ 是腾讯的商标，本扩展与腾讯无隶属关系。
+SVG 交通灯素材来自 [vinceliuice/WhiteSur-gtk-theme](https://github.com/vinceliuice/WhiteSur-gtk-theme)（MIT License）。WhiteSur 是 vinceliuice 的 GTK 主题，本扩展与其无隶属关系。QQ 是腾讯的商标，本扩展与腾讯无隶属关系。
