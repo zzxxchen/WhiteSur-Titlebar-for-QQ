@@ -117,6 +117,13 @@ class TrafficLightOverlay {
             return button;
         });
 
+        // The input layer covers QQ's native titlebar, so drags that start
+        // on the mask background must be forwarded to Mutter's window drag.
+        // Button presses are left to St.Button so the traffic lights keep
+        // working (the login window's close button fills the whole layer).
+        this._connect(this._inputActor, 'button-press-event',
+            (_actor, event) => this._onInputPress(event));
+
         Main.uiGroup.add_child(this._inputActor);
 
         this._connect(this._metaWindow, 'position-changed', () => this._syncGeometry());
@@ -186,6 +193,10 @@ class TrafficLightOverlay {
             return;
         }
 
+        // A compositor move/resize grab swallows pointer events, so the
+        // input layer may keep stale hover/active pseudo-classes.
+        this._clearInputState();
+
         if (!this._resizing)
             return;
 
@@ -200,6 +211,79 @@ class TrafficLightOverlay {
                 this._syncGeometry();
                 return GLib.SOURCE_REMOVE;
             });
+    }
+
+    _onInputPress(event) {
+        if (this._destroyed || event.get_button() !== 1)
+            return Clutter.EVENT_PROPAGATE;
+
+        // Presses on a traffic light belong to the St.Button, not a drag.
+        const source = event.get_source();
+        if (source && this._inputButtons.some(button =>
+            source === button || button.contains(source)))
+            return Clutter.EVENT_PROPAGATE;
+
+        if (this._metaWindow.allows_move &&
+            !this._metaWindow.allows_move())
+            return Clutter.EVENT_PROPAGATE;
+
+        const sprite = this._findPointerSprite(event.get_source_device());
+        if (!sprite)
+            return Clutter.EVENT_PROPAGATE;
+
+        // Never pass a null sprite to begin_grab_op: Mutter records it as
+        // the leading sprite and then ignores every later motion/release
+        // event, which leaves the grab active until another click.
+        try {
+            const started = this._metaWindow.begin_grab_op(
+                Meta.GrabOp.MOVING_UNCONSTRAINED,
+                sprite,
+                event.get_time(),
+                null);
+            return started ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
+        } catch (error) {
+            console.error(
+                `[qq-whitesur-lights] 无法开始窗口拖动: ${error}`);
+            return Clutter.EVENT_PROPAGATE;
+        }
+    }
+
+    _findPointerSprite(device) {
+        let firstPointer = null;
+        let matched = null;
+
+        try {
+            global.stage.foreach_sprite((_stage, candidate) => {
+                if (candidate.get_role() !== Clutter.SpriteRole.POINTER)
+                    return true;
+
+                if (!firstPointer)
+                    firstPointer = candidate;
+
+                if (device) {
+                    let spriteDevice = null;
+                    try {
+                        spriteDevice = candidate.get_property('sprite-device');
+                    } catch {
+                        // The property may not be exposed on older Clutter.
+                    }
+                    if (spriteDevice === device) {
+                        matched = candidate;
+                        return false;
+                    }
+                }
+
+                return true;
+            });
+        } catch (error) {
+            console.error(
+                `[qq-whitesur-lights] 无法获取指针 sprite: ${error}`);
+        }
+
+        // A touchpad may report a different source device than the pointer
+        // sprite, so fall back to the first pointer sprite instead of
+        // refusing to start the drag.
+        return matched || firstPointer;
     }
 
     _cancelResizeReset() {
