@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-UUID="whitesur-traffic-lights-for-qq@zzxxchen.github.io"
+UUID="whitesur-titlebar-for-qq@zzxxchen.github.io"
 OLD_UUIDS=(
     "qq-whitesur-lights@snail"
     "qq-whitesur-lights@zzxxchen.github.io"
+    "whitesur-traffic-lights-for-qq@zzxxchen.github.io"
 )
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST_DIR="$HOME/.local/share/gnome-shell/extensions/$UUID"
