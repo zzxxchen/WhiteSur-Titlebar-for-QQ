@@ -14,7 +14,7 @@ A standalone GNOME Shell extension that adds WhiteSur-style traffic-light window
 
 ## 安装
 
-- 仓库：https://github.com/zzxxchen/qq-whitesur-lights
+- 仓库：https://github.com/zzxxchen/WhiteSur-Traffic-Lights-for-QQ
 - UUID：`qq-whitesur-lights@zzxxchen.github.io`
 
 ```bash
