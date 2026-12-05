@@ -585,6 +585,7 @@ class TrafficLightOverlay {
 
         // The login header has its own gradient and no invite-style modal.
         if (this._isLoginWindow ||
+            this._metaWindow.minimized ||
             !this._visualContainer ||
             !this._visualContainer.visible) {
             this._setDimmed(false);
@@ -984,17 +985,21 @@ class TrafficLightOverlay {
             this._metaWindow.located_on_workspace(
                 global.workspace_manager.get_active_workspace());
 
-        const visible = onActiveWorkspace &&
-            !this._metaWindow.minimized &&
+        // Keep the visual mask attached while the window actor is still
+        // animating out (minimize fades/scales the actor itself). Hiding it
+        // as soon as `minimized` flips exposes QQ's native titlebar buttons
+        // for the duration of the minimize animation.
+        const visualVisible = onActiveWorkspace &&
             !this._metaWindow.is_fullscreen() &&
             this._windowActor.visible &&
             !this._overviewActive;
 
-        this._visualContainer.visible = visible;
-        this._actor.visible = visible;
+        this._visualContainer.visible = visualVisible;
+        this._actor.visible = visualVisible;
 
         const rect = this._metaWindow.get_frame_rect();
-        const inputVisible = visible &&
+        const inputVisible = visualVisible &&
+            !this._metaWindow.minimized &&
             !this._overviewActive &&
             !this._isInputOccluded(rect, this._effectiveInputWidth(rect));
         this._inputActor.visible = inputVisible;
@@ -1002,7 +1007,7 @@ class TrafficLightOverlay {
         if (!inputVisible)
             this._clearInputState();
 
-        if (visible) {
+        if (visualVisible) {
             this.raise();
         }
     }
