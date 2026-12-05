@@ -54,4 +54,4 @@ cd WhiteSur-Titlebar-for-QQ
 
 扩展代码和 SVG 素材均使用 MIT License，见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
 
-SVG 交通灯素材来自 [vinceliuice/WhiteSur-gtk-theme](https://github.com/vinceliuice/WhiteSur-gtk-theme)（MIT License）。WhiteSur 是 vinceliuice 的 GTK 主题，本扩展与其无隶属关系。QQ 是腾讯的商标，本扩展与腾讯无隶属关系。
+SVG 交通灯素材来自 [vinceliuice/WhiteSur-gtk-theme](https://github.com/vinceliuice/WhiteSur-gtk-theme)（MIT License）。QQ 是腾讯的商标，本扩展与腾讯无隶属关系。
