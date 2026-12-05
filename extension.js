@@ -30,6 +30,12 @@ const IMAGE_VIEWER_TOP_MARGIN = 8;
 // press on a dot is never mistaken for the start of a window drag.
 const DRAG_BUTTON_GAP = 4;
 
+// The native titlebar is sampled when the window is damaged (the modal
+// overlay causes a repaint), with a throttled fallback for idle windows.
+const DIM_SAMPLE_FALLBACK_MS = 500;
+const DIM_SAMPLE_MIN_INTERVAL_MS = 200;
+const DIM_SAMPLE_DELAY_MS = 50;
+
 class TrafficLightOverlay {
     constructor(metaWindow, settings) {
         this._metaWindow = metaWindow;
@@ -45,6 +51,9 @@ class TrafficLightOverlay {
         this._dimmed = false;
         this._sampling = false;
         this._dimSampleSource = 0;
+        this._dimSamplePending = 0;
+        this._dimSampleMissed = false;
+        this._lastDimSampleStart = 0;
         this._surfaceActor = null;
         this._surfaceSizeId = 0;
         this._resizing = false;
@@ -181,6 +190,8 @@ class TrafficLightOverlay {
         this._connect(this._windowActor, 'notify::position', () => this._syncGeometry());
         this._connect(this._windowActor, 'notify::first-child',
             () => this._attachToSurface());
+        this._connect(this._windowActor, 'damaged',
+            () => this._onWindowDamaged());
         this._connect(this._windowActor, 'destroy', () => this.destroy());
 
         // The overlay is laid out one frame behind the surface during a
@@ -201,13 +212,15 @@ class TrafficLightOverlay {
         this.raise();
 
         // QQ paints its own modal dim layer inside the window. Sample the
-        // native titlebar periodically so the mask can match it without
-        // relying on focus (the invite dialog keeps the window focused).
+        // native titlebar when the window is damaged so the mask follows
+        // the overlay within a frame or two; the slower fallback covers
+        // windows that are not repainting.
         this._dimSampleSource = GLib.timeout_add(
-            GLib.PRIORITY_DEFAULT, 750, () => {
-                this._updateDimState();
+            GLib.PRIORITY_DEFAULT, DIM_SAMPLE_FALLBACK_MS, () => {
+                this._scheduleDimSample(DIM_SAMPLE_DELAY_MS);
                 return GLib.SOURCE_CONTINUE;
             });
+        this._scheduleDimSample(DIM_SAMPLE_DELAY_MS);
     }
 
     _connect(object, signal, callback) {
@@ -540,6 +553,37 @@ class TrafficLightOverlay {
         return this._isDark ? 89 : 242;
     }
 
+    _onWindowDamaged() {
+        if (this._destroyed)
+            return;
+
+        if (this._sampling) {
+            // The current sample may have read the frame before this damage.
+            this._dimSampleMissed = true;
+            return;
+        }
+
+        const elapsed = GLib.get_monotonic_time() / 1000 -
+            this._lastDimSampleStart;
+        const wait = Math.max(DIM_SAMPLE_DELAY_MS,
+            DIM_SAMPLE_MIN_INTERVAL_MS - elapsed);
+        this._scheduleDimSample(wait);
+    }
+
+    _scheduleDimSample(delayMs) {
+        if (this._destroyed || this._dimSamplePending)
+            return;
+
+        this._dimSamplePending = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT, Math.max(0, Math.round(delayMs)),
+            () => {
+                this._dimSamplePending = 0;
+                this._lastDimSampleStart = GLib.get_monotonic_time() / 1000;
+                this._updateDimState();
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
     _updateDimState() {
         if (this._destroyed)
             return;
@@ -612,19 +656,27 @@ class TrafficLightOverlay {
             for (let y = 0; y < height; y++) {
                 for (let x = 0; x < width; x++) {
                     const offset = y * stride + x * channels;
+                    if (channels === 4 && pixels[offset + 3] < 128)
+                        continue;
                     values.push(
                         (pixels[offset] +
                          pixels[offset + 1] +
                          pixels[offset + 2]) / 3);
                 }
             }
+            if (values.length === 0)
+                return;
+
             values.sort((a, b) => a - b);
             const median = values[Math.floor(values.length / 2)];
+            const base = this._baseTitlebarBrightness();
 
             // QQ's modal overlay is roughly a 50% black layer, so the
             // dimmed titlebar is clearly darker than the normal one in
-            // both light and dark themes.
-            this._setDimmed(median < this._baseTitlebarBrightness() * 0.7);
+            // both light and dark themes. Ignore nearly-black samples,
+            // which usually mean the actor has not been painted yet.
+            if (median >= base * 0.2)
+                this._setDimmed(median < base * 0.7);
         } catch {
             // The actor may be between frames, moving, or unmanaging.
         } finally {
@@ -636,6 +688,15 @@ class TrafficLightOverlay {
                 }
             }
             this._sampling = false;
+
+            if (this._dimSampleMissed) {
+                this._dimSampleMissed = false;
+                const elapsed = GLib.get_monotonic_time() / 1000 -
+                    this._lastDimSampleStart;
+                const wait = Math.max(DIM_SAMPLE_DELAY_MS,
+                    DIM_SAMPLE_MIN_INTERVAL_MS - elapsed);
+                this._scheduleDimSample(wait);
+            }
         }
     }
 
@@ -988,6 +1049,15 @@ class TrafficLightOverlay {
                 // The source may already have been removed.
             }
             this._dimSampleSource = 0;
+        }
+
+        if (this._dimSamplePending) {
+            try {
+                GLib.source_remove(this._dimSamplePending);
+            } catch {
+                // The source may already have been removed.
+            }
+            this._dimSamplePending = 0;
         }
 
         for (const [object, id] of this._connections) {
