@@ -87,6 +87,11 @@ class TrafficLightOverlay {
             factor: 1.0,
         });
         this._visualContainer.add_constraint(this._visualAlignConstraint);
+        // The compositor can destroy the surface (and with it our visual
+        // container) before the window actor's own destroy signal runs.
+        // Tear the overlay down immediately so queued signals cannot touch
+        // disposed actors.
+        this._connect(this._visualContainer, 'destroy', () => this.destroy());
         this._attachToSurface();
 
         // Input layer: shell actors in windowGroup do not reliably block the
@@ -99,6 +104,7 @@ class TrafficLightOverlay {
             x_expand: false,
             y_expand: false,
         });
+        this._connect(this._inputActor, 'destroy', () => this.destroy());
 
         this._inputButtons = BUTTONS.map(({action}, index) => {
             const button = new St.Button({
@@ -352,6 +358,9 @@ class TrafficLightOverlay {
     }
 
     _setClass(name, enabled) {
+        if (this._destroyed)
+            return;
+
         if (enabled)
             this._actor.add_style_class_name(name);
         else
@@ -377,6 +386,9 @@ class TrafficLightOverlay {
     }
 
     _updateWindowKind() {
+        if (this._destroyed)
+            return;
+
         const rect = this._metaWindow.get_frame_rect();
         const title = this._metaWindow.get_title() || '';
         const settingsTitle = /设置|偏好|settings|preferences/i.test(title);
@@ -436,6 +448,9 @@ class TrafficLightOverlay {
     }
 
     _syncButtonVisibility() {
+        if (this._destroyed)
+            return;
+
         this._buttons.forEach((button, index) => {
             const visible = !this._isLoginWindow ||
                 BUTTONS[index].action === 'close';
@@ -452,6 +467,9 @@ class TrafficLightOverlay {
     }
 
     _updateTheme() {
+        if (this._destroyed)
+            return;
+
         const settings = St.Settings.get();
         const dark = this._isImageViewer || (settings &&
             settings.color_scheme === St.SystemColorScheme.PREFER_DARK);
@@ -494,6 +512,9 @@ class TrafficLightOverlay {
     }
 
     _clearInputState() {
+        if (this._destroyed)
+            return;
+
         for (const button of this._buttons) {
             button.remove_style_pseudo_class('hover');
             button.remove_style_pseudo_class('active');
@@ -505,6 +526,9 @@ class TrafficLightOverlay {
     }
 
     _updateInactiveTone() {
+        if (this._destroyed)
+            return;
+
         // QQ's normal dark titlebar is #595959; the login window and the
         // flat settings panel are #111111. WhiteSur's #5d5d5d inactive dots
         // disappear on #595959, so only normal dark windows use the lighter
@@ -515,10 +539,16 @@ class TrafficLightOverlay {
     }
 
     _applyMaskStyle() {
+        if (this._destroyed)
+            return;
+
         this._actor.set_style(`border-radius: ${this._cornerRadius}px;`);
     }
 
     syncMetrics() {
+        if (this._destroyed)
+            return;
+
         this._dotSize = Math.max(8, this._settings.get_int('dot-size'));
         this._dotGap = Math.max(0, this._settings.get_int('dot-gap'));
         this._rightMargin = Math.max(0, this._settings.get_int('right-margin'));
