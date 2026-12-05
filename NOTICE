@@ -5,9 +5,12 @@ Copyright (c) 2026 zzxxchen
 
 Traffic-light SVG artwork
 -------------------------
-The SVG assets in assets/ are derived from the "obsidian-whitesur-titlebuttons"
-project by zzxxchen, which is distributed under the MIT License:
-https://github.com/zzxxchen/obsidian-whitesur-titlebuttons
+The SVG assets in assets/ are derived from the WhiteSur GTK theme by
+vinceliuice, distributed under the GNU General Public License v3.0:
+https://github.com/vinceliuice/WhiteSur-gtk-theme
+
+The extension code is distributed under the MIT License (see LICENSE).
+The bundled SVG assets remain under GPL-3.0.
 
 WhiteSur
 --------

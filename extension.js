@@ -33,9 +33,8 @@ const DIM_SAMPLE_MIN_INTERVAL_MS = 200;
 const DIM_SAMPLE_DELAY_MS = 50;
 
 class TrafficLightOverlay {
-    constructor(metaWindow, settings) {
+    constructor(metaWindow) {
         this._metaWindow = metaWindow;
-        this._settings = settings;
         this._windowActor = metaWindow.get_compositor_private();
         this._destroyed = false;
         this._overviewActive = false;
@@ -758,22 +757,17 @@ class TrafficLightOverlay {
         if (this._destroyed)
             return;
 
-        this._dotSize = Math.max(8, this._settings.get_int('dot-size'));
-        this._dotGap = Math.max(0, this._settings.get_int('dot-gap'));
-        this._rightMargin = Math.max(0, this._settings.get_int('right-margin'));
-        this._topMargin = Math.max(0, this._settings.get_int('top-margin'));
-        this._maskWidth = Math.max(48, this._settings.get_int('mask-width'));
-        this._maskHeight = Math.max(20, this._settings.get_int('mask-height'));
-        this._inputHeight = Math.max(this._maskHeight,
-            this._settings.get_int('input-height'));
-        this._cornerRadius = Math.max(0,
-            this._settings.get_int('corner-radius'));
-        this._maskInset = Math.max(0,
-            this._settings.get_int('mask-inset'));
-        this._resizeExtraLeft = Math.max(0,
-            this._settings.get_int('resize-extra-width'));
-        this._resizeExtraRight = Math.max(0,
-            this._settings.get_int('resize-extra-right'));
+        this._dotSize = 16;
+        this._dotGap = 8;
+        this._rightMargin = 12;
+        this._topMargin = 11;
+        this._maskWidth = 150;
+        this._maskHeight = 28;
+        this._inputHeight = 48;
+        this._cornerRadius = 12;
+        this._maskInset = 1;
+        this._resizeExtraLeft = 240;
+        this._resizeExtraRight = 0;
 
         if (this._isImageViewer) {
             // The viewer's titlebar has a fixed height and color, so pin
@@ -1138,27 +1132,6 @@ export default class QQWhiteSurLightsExtension extends Extension {
                 });
         }
 
-        for (const key of [
-            'dot-size',
-            'dot-gap',
-            'right-margin',
-            'top-margin',
-            'mask-width',
-            'mask-height',
-            'input-height',
-            'corner-radius',
-            'mask-inset',
-            'resize-extra-width',
-            'resize-extra-right',
-        ]) {
-            this._settingsConnections.push(
-                this._settings.connect(`changed::${key}`, () => {
-                    for (const overlay of this._overlays.values())
-                        overlay.syncMetrics();
-                })
-            );
-        }
-
         this._settingsConnections.push(
             this._settings.connect('changed::window-classes',
                 () => this._rebuildOverlays())
@@ -1231,7 +1204,7 @@ export default class QQWhiteSurLightsExtension extends Extension {
             return;
 
         try {
-            const overlay = new TrafficLightOverlay(metaWindow, this._settings);
+            const overlay = new TrafficLightOverlay(metaWindow);
             overlay.onDestroyed = () => {
                 if (this._overlays.get(metaWindow) === overlay)
                     this._overlays.delete(metaWindow);
