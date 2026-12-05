@@ -1,6 +1,7 @@
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import Clutter from 'gi://Clutter';
+import Cogl from 'gi://Cogl';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -33,8 +34,8 @@ const DRAG_BUTTON_GAP = 4;
 // The native titlebar is sampled when the window is damaged (the modal
 // overlay causes a repaint), with a throttled fallback for idle windows.
 const DIM_SAMPLE_FALLBACK_MS = 500;
-const DIM_SAMPLE_MIN_INTERVAL_MS = 200;
-const DIM_SAMPLE_DELAY_MS = 50;
+const DIM_SAMPLE_MIN_INTERVAL_MS = 100;
+const DIM_SAMPLE_DELAY_MS = 16;
 
 class TrafficLightOverlay {
     constructor(metaWindow, settings) {
@@ -599,6 +600,69 @@ class TrafficLightOverlay {
         this._sampleTitlebar();
     }
 
+    _applySample({pixels, width, height, stride, channels}) {
+        if (width <= 0 || height <= 0)
+            return;
+
+        const values = [];
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                const offset = y * stride + x * channels;
+                if (channels === 4 && pixels[offset + 3] < 128)
+                    continue;
+                values.push(
+                    (pixels[offset] +
+                     pixels[offset + 1] +
+                     pixels[offset + 2]) / 3);
+            }
+        }
+        if (values.length === 0)
+            return;
+
+        values.sort((a, b) => a - b);
+        const median = values[Math.floor(values.length / 2)];
+        const base = this._baseTitlebarBrightness();
+
+        // QQ's modal overlay is roughly a 50% black layer, so the dimmed
+        // titlebar is clearly darker than the normal one in both light and
+        // dark themes. Ignore nearly-black samples, which usually mean the
+        // actor has not been painted yet.
+        if (median >= base * 0.2)
+            this._setDimmed(median < base * 0.7);
+    }
+
+    _readTexturePixels(texture) {
+        try {
+            const width = texture.get_width();
+            const height = texture.get_height();
+            if (width <= 0 || height <= 0)
+                return null;
+
+            const stride = width * 4;
+            const expected = stride * height;
+            const pixels = new Uint8Array(expected);
+            const result = texture.get_data(
+                Cogl.PixelFormat.RGBA_8888, stride, pixels);
+
+            // Depending on the introspection binding, the pixel buffer is
+            // either filled in place (returning the byte count) or returned.
+            if (result instanceof Uint8Array) {
+                if (result.length < expected ||
+                    !result.some(value => value !== 0))
+                    return null;
+                return {pixels: result, width, height, stride, channels: 4};
+            }
+
+            if (typeof result !== 'number' || result < expected ||
+                !pixels.some(value => value !== 0))
+                return null;
+
+            return {pixels, width, height, stride, channels: 4};
+        } catch {
+            return null;
+        }
+    }
+
     async _sampleTitlebar() {
         if (this._destroyed || this._sampling)
             return;
@@ -618,9 +682,7 @@ class TrafficLightOverlay {
             return;
         }
 
-        this._sampling = true;
-        let stream = null;
-
+        let content = null;
         try {
             const sample = new Mtk.Rectangle({
                 x: sampleX,
@@ -628,14 +690,29 @@ class TrafficLightOverlay {
                 width: sampleWidth,
                 height: sampleHeight,
             });
-            const content = this._windowActor.paint_to_content(sample);
-            if (!content)
-                return;
+            content = this._windowActor.paint_to_content(sample);
+        } catch {
+            return;
+        }
+        if (!content)
+            return;
 
-            const texture = content.get_texture();
-            if (!texture)
-                return;
+        const texture = content.get_texture();
+        if (!texture)
+            return;
 
+        // Fast path: read the tiny offscreen texture directly instead of
+        // waiting for the asynchronous PNG round-trip.
+        const fast = this._readTexturePixels(texture);
+        if (fast) {
+            this._applySample(fast);
+            return;
+        }
+
+        // Fallback for textures that cannot be read back synchronously.
+        this._sampling = true;
+        let stream = null;
+        try {
             stream = Gio.MemoryOutputStream.new_resizable();
             const pixbuf = await Shell.Screenshot.composite_to_stream(
                 texture, 0, 0, -1, -1, 1,
@@ -644,39 +721,13 @@ class TrafficLightOverlay {
             if (this._destroyed || !pixbuf)
                 return;
 
-            const pixels = pixbuf.get_pixels();
-            const width = pixbuf.get_width();
-            const height = pixbuf.get_height();
-            const stride = pixbuf.get_rowstride();
-            const channels = pixbuf.get_n_channels();
-            if (width <= 0 || height <= 0)
-                return;
-
-            const values = [];
-            for (let y = 0; y < height; y++) {
-                for (let x = 0; x < width; x++) {
-                    const offset = y * stride + x * channels;
-                    if (channels === 4 && pixels[offset + 3] < 128)
-                        continue;
-                    values.push(
-                        (pixels[offset] +
-                         pixels[offset + 1] +
-                         pixels[offset + 2]) / 3);
-                }
-            }
-            if (values.length === 0)
-                return;
-
-            values.sort((a, b) => a - b);
-            const median = values[Math.floor(values.length / 2)];
-            const base = this._baseTitlebarBrightness();
-
-            // QQ's modal overlay is roughly a 50% black layer, so the
-            // dimmed titlebar is clearly darker than the normal one in
-            // both light and dark themes. Ignore nearly-black samples,
-            // which usually mean the actor has not been painted yet.
-            if (median >= base * 0.2)
-                this._setDimmed(median < base * 0.7);
+            this._applySample({
+                pixels: pixbuf.get_pixels(),
+                width: pixbuf.get_width(),
+                height: pixbuf.get_height(),
+                stride: pixbuf.get_rowstride(),
+                channels: pixbuf.get_n_channels(),
+            });
         } catch {
             // The actor may be between frames, moving, or unmanaging.
         } finally {
