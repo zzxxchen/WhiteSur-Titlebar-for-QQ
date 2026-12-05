@@ -1,10 +1,10 @@
-# WhiteSur Traffic Lights for QQ
+# WhiteSur Titlebar for QQ
 
 A standalone GNOME Shell extension that adds WhiteSur-style traffic-light window controls to QQ, without modifying QQ or injecting code.
 
 一个 GNOME Shell 扩展：在 QQ 窗口右上角绘制 WhiteSur 风格交通灯按钮。它不修改 QQ、不注入任何代码；三个圆点覆盖在窗口右上角，点击分别执行最小化、最大化/还原、关闭。
 
-![WhiteSur Traffic Lights for QQ](screenshot.png)
+![WhiteSur Titlebar for QQ](screenshot.png)
 
 ## 环境
 
@@ -14,12 +14,12 @@ A standalone GNOME Shell extension that adds WhiteSur-style traffic-light window
 
 ## 安装
 
-- 仓库：https://github.com/zzxxchen/WhiteSur-Traffic-Lights-for-QQ
+- 仓库：https://github.com/zzxxchen/WhiteSur-Titlebar-for-QQ
 - UUID：`whitesur-traffic-lights-for-qq@zzxxchen.github.io`
 
 ```bash
-git clone https://github.com/zzxxchen/WhiteSur-Traffic-Lights-for-QQ.git
-cd WhiteSur-Traffic-Lights-for-QQ
+git clone https://github.com/zzxxchen/WhiteSur-Titlebar-for-QQ.git
+cd WhiteSur-Titlebar-for-QQ
 ./install.sh
 ```
 
@@ -38,7 +38,7 @@ QQ 的进程、文件、签名和内存都看不到这个扩展。
 ## 卸载
 
 ```bash
-cd WhiteSur-Traffic-Lights-for-QQ
+cd WhiteSur-Titlebar-for-QQ
 ./uninstall.sh
 ```
 
