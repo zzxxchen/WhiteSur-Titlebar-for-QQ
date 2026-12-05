@@ -19,6 +19,10 @@ const IMAGE_VIEWER_MASK_HEIGHT = 32;
 const IMAGE_VIEWER_INPUT_HEIGHT = 32;
 const IMAGE_VIEWER_TOP_MARGIN = 8;
 
+// Keep the draggable area a few pixels away from the traffic lights so a
+// press on a dot is never mistaken for the start of a window drag.
+const DRAG_BUTTON_GAP = 4;
+
 class TrafficLightOverlay {
     constructor(metaWindow, settings) {
         this._metaWindow = metaWindow;
@@ -106,6 +110,20 @@ class TrafficLightOverlay {
         });
         this._connect(this._inputActor, 'destroy', () => this.destroy());
 
+        // Dragging must not share an event handler with the traffic lights:
+        // a drag that starts on a dot would swallow the release and the
+        // St.Button would never emit "clicked". Use a separate transparent
+        // actor that only covers the empty titlebar left of the buttons.
+        this._dragActor = new St.Widget({
+            reactive: true,
+            can_focus: false,
+            x_expand: false,
+            y_expand: false,
+        });
+        this._connect(this._dragActor, 'button-press-event',
+            (_actor, event) => this._onInputPress(event));
+        this._inputActor.add_child(this._dragActor);
+
         this._inputButtons = BUTTONS.map(({action}, index) => {
             const button = new St.Button({
                 style_class: 'qq-wsl-input-button',
@@ -122,13 +140,6 @@ class TrafficLightOverlay {
             this._inputActor.add_child(button);
             return button;
         });
-
-        // The input layer covers QQ's native titlebar, so drags that start
-        // on the mask background must be forwarded to Mutter's window drag.
-        // Button presses are left to St.Button so the traffic lights keep
-        // working (the login window's close button fills the whole layer).
-        this._connect(this._inputActor, 'button-press-event',
-            (_actor, event) => this._onInputPress(event));
 
         Main.uiGroup.add_child(this._inputActor);
 
@@ -694,6 +705,17 @@ class TrafficLightOverlay {
         const inputGroupX = inputWidth + extraLeft -
             this._rightMargin - this._groupWidth;
         const buttonY = Math.round((this._maskHeight - this._buttonSize) / 2);
+
+        // The drag surface ends before the traffic-light hit areas. It is
+        // hidden on the login window, where the close button fills the
+        // whole input layer.
+        const dragWidth = Math.max(0,
+            inputGroupX - DRAG_BUTTON_GAP);
+        this._dragActor.set_size(
+            Math.max(1, dragWidth),
+            Math.max(1, this._maskHeight));
+        this._dragActor.set_position(0, this._maskTop);
+        this._dragActor.visible = !this._isLoginWindow && dragWidth > 0;
 
         this._buttons.forEach((button, index) => {
             button.set_position(visualGroupX + index * this._buttonSize, buttonY);
