@@ -54,9 +54,9 @@ cd ~/GitHub/qq-whitesur-lights
 
 QQ 的进程、文件、签名和内存都看不到这个扩展。
 
-## 实验：缩放时加长遮罩
+## 缩放时加长遮罩
 
-分支 `experiment/wider-mask` 在左右拖动缩放时，把遮罩向左侧临时延伸 `resize-extra-width` 像素（默认 `240`）。覆盖层的布局可能比 QQ 的 surface 晚一帧；加长后，即使原生按钮向左移动，也仍然落在遮罩里。
+左右拖动缩放时，扩展会把遮罩向左侧临时延伸 `resize-extra-width` 像素（默认 `240`）。覆盖层的布局可能比 QQ 的 surface 晚一帧；加长后，即使原生按钮向左移动，也仍然落在遮罩里。
 
 - 只在 `grab-op-begin`/`grab-op-end` 之间的水平缩放期间生效，静止时标题栏不变
 - `resize-extra-width` 设为 `0` 可关闭
