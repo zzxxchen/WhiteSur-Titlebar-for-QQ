@@ -8,10 +8,6 @@ import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
-// The native titlebar is sampled from the window actor itself; this keeps
-// our own mask out of the sample and also works for occluded windows.
-Gio._promisify(Shell.Screenshot, 'composite_to_stream');
-
 const BUTTONS = [
     {styleClass: 'qq-wsl-min', action: 'minimize'},
     {styleClass: 'qq-wsl-max', action: 'maximize'},
@@ -1096,6 +1092,11 @@ class TrafficLightOverlay {
 
 export default class QQWhiteSurLightsExtension extends Extension {
     enable() {
+        // The screenshot API is asynchronous. Promisify it only after
+        // enable() is called; Gio._promisify is idempotent, so repeated
+        // enable/disable cycles are safe.
+        Gio._promisify(Shell.Screenshot, 'composite_to_stream');
+
         this._settings = this.getSettings();
         this._overlays = new Map();
         this._connections = [];

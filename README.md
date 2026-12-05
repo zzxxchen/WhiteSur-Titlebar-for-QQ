@@ -1,8 +1,10 @@
-# QQ WhiteSur 交通灯
+# WhiteSur Traffic Lights for QQ
 
-一个 GNOME Shell 扩展：在 QQ 窗口右上角绘制 WhiteSur 风格交通灯按钮。
+A standalone GNOME Shell extension that adds WhiteSur-style traffic-light window controls to QQ, without modifying QQ or injecting code.
 
-它**不修改 QQ、不加载 LiteLoader、不注入任何代码**。扩展把三个圆点画在窗口上方，并接管点击：最小化、最大化/还原、关闭直接调用窗口管理器。
+一个 GNOME Shell 扩展：在 QQ 窗口右上角绘制 WhiteSur 风格交通灯按钮。它不修改 QQ、不注入任何代码；三个圆点覆盖在窗口右上角，点击分别执行最小化、最大化/还原、关闭。
+
+![Screenshot](screenshot.png)
 
 ## 环境
 
@@ -11,6 +13,9 @@
 - 仅测试了 Wayland 会话；X11 理论上也可用
 
 ## 安装
+
+- 仓库：https://github.com/zzxxchen/qq-whitesur-lights
+- UUID：`qq-whitesur-lights@zzxxchen.github.io`
 
 ```bash
 cd ~/GitHub/qq-whitesur-lights
@@ -47,13 +52,13 @@ cd ~/GitHub/qq-whitesur-lights
 - 悬停和点击由一层透明输入层接管，不会再弹出 QQ 原生的“最小化/最大化/关闭”提示；输入层高度覆盖原按钮的整块 hover 区域
 - 只有圆点左侧的空白标题栏可以按住拖动窗口；三个按钮及其附近区域不参与拖动，按钮点击不会被抢走。拖动通过 `Meta.Window.begin_grab_op()` 交给 Mutter 原生处理，支持贴边、跨屏和最大化拖拽还原
 
-样式和 SVG 状态素材参考了 `obsidian-whitesur-titlebuttons` 项目（MIT License）。
+样式和 SVG 状态素材来自 `zzxxchen/obsidian-whitesur-titlebuttons` 项目（MIT License）：https://github.com/zzxxchen/obsidian-whitesur-titlebuttons
 
 ## 原理
 
 扩展通过 `Meta.Window.get_frame_rect()` 获取 QQ 窗口位置。视觉层作为 QQ X11 surface actor 的子 actor，用 `Clutter.AlignConstraint` 对齐到 surface 右边缘。surface 的尺寸和纹理一起变化，所以上下缩放不会闪；透明输入层仍放在 `Main.uiGroup` 中，用来拦截原生按钮的 hover 和点击。
 
-标题栏颜色按窗口类型写死：主窗口、设置面板/轻量窗口、登录窗口、图片查看器分别使用不同的固定颜色。设置面板通过 `Meta.Window.get_min_size()`（QQ 设置窗口没有最小尺寸限制，主窗口最小 820×580）和窗口标题识别；图片查看器通过标题“图片查看器”（兼容 `Image Viewer`）识别，始终使用暗色遮罩。不做截图取色。
+标题栏颜色按窗口类型写死：主窗口、设置面板/轻量窗口、登录窗口、图片查看器分别使用不同的固定颜色。设置面板通过 `Meta.Window.get_min_size()`（QQ 设置窗口没有最小尺寸限制，主窗口最小 820×580）和窗口标题识别；图片查看器通过标题“图片查看器”（兼容 `Image Viewer`）识别，始终使用暗色遮罩。不截屏；只读取 QQ 窗口自身标题栏的一小块纹理，用来判断 QQ 是否把它压暗。
 
 QQ 的进程、文件、签名和内存都看不到这个扩展。
 
@@ -68,20 +73,9 @@ QQ 的进程、文件、签名和内存都看不到这个扩展。
 无需注销即可调整：
 
 ```bash
-gsettings --schemadir ~/.local/share/gnome-shell/extensions/qq-whitesur-lights@snail/schemas \
+gsettings --schemadir ~/.local/share/gnome-shell/extensions/qq-whitesur-lights@zzxxchen.github.io/schemas \
   set org.gnome.shell.extensions.qq-whitesur-lights resize-extra-width 300
 ```
-
-## 清理旧的 LiteLoader（可选）
-
-当前 `/opt/QQ/resources/app/package.json` 的 `main` 已经指向原版入口，下面这个文件只是残留：
-
-```bash
-sudo mv /opt/QQ/resources/app/app_launcher/LiteLoader.js \
-        /opt/QQ/resources/app/app_launcher/LiteLoader.js.bak
-```
-
-如果确认不再需要，也可以直接删除。这个操作不影响本扩展。
 
 ## 卸载
 
@@ -97,3 +91,9 @@ cd ~/GitHub/qq-whitesur-lights
 - QQ 如果改变标题栏布局，需要微调边距
 - 扩展不会隐藏 QQ 标题栏里的天气/小程序等其他按钮
 - 已在 GNOME Shell 50.1 + QQ 3.2.31 的登录窗口上验证；登录窗口和主窗口使用同一套窗口控制区域
+
+## 许可证与署名
+
+MIT License，见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
+
+SVG 交通灯素材来自 [zzxxchen/obsidian-whitesur-titlebuttons](https://github.com/zzxxchen/obsidian-whitesur-titlebuttons)（MIT License）。WhiteSur 是 vinceliuice 的 GTK 主题，本扩展与其无隶属关系。QQ 是腾讯的商标，本扩展与腾讯无隶属关系。
