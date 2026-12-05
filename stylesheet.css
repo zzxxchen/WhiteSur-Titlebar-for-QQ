@@ -10,9 +10,9 @@
     background-color: #595959;
 }
 
-/* QQ's image viewer keeps a dark #2d2d2d backdrop even in the light theme. */
+/* QQ's image viewer keeps a flat #131313 titlebar even in the light theme. */
 .qq-wsl-strip.qq-wsl-image {
-    background-color: #2d2d2d;
+    background-color: #131313;
 }
 
 /* Settings and other secondary "light" windows use a flat #f5f5f5 header. */

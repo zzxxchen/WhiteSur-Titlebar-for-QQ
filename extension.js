@@ -11,6 +11,14 @@ const BUTTONS = [
     {styleClass: 'qq-wsl-close', action: 'close'},
 ];
 
+// QQ's image viewer has a flat #131313 titlebar that is 31-32px tall.
+// Match it exactly and keep the mask inside it, otherwise a lighter bar
+// (or a strip over the picture) becomes visible.
+const IMAGE_VIEWER_MASK_WIDTH = 110;
+const IMAGE_VIEWER_MASK_HEIGHT = 32;
+const IMAGE_VIEWER_INPUT_HEIGHT = 32;
+const IMAGE_VIEWER_TOP_MARGIN = 8;
+
 class TrafficLightOverlay {
     constructor(metaWindow, settings) {
         this._metaWindow = metaWindow;
@@ -296,9 +304,9 @@ class TrafficLightOverlay {
         // windows require 400x580. This lets us distinguish the flat-header
         // settings panel from normal windows without sampling its pixels.
         //
-        // QQ's image viewer also has no minimum size, but keeps the plain
-        // "QQ" title and paints its own dark backdrop regardless of the
-        // shell theme. Treat it as a dark window of its own.
+        // QQ's image viewer is titled "图片查看器" and paints its own dark
+        // titlebar regardless of the shell theme. Treat it as a dark
+        // window of its own.
         let panel = false;
         let image = imageTitle;
         let minWidth = -1;
@@ -327,6 +335,7 @@ class TrafficLightOverlay {
             image === this._isImageViewer)
             return;
 
+        const imageChanged = image !== this._isImageViewer;
         this._isLoginWindow = login;
         this._isPanelWindow = panel;
         this._isImageViewer = image;
@@ -336,7 +345,9 @@ class TrafficLightOverlay {
         this._updateTheme();
         this._syncButtonVisibility();
 
-        if (this._buttonSize !== undefined)
+        if (imageChanged)
+            this.syncMetrics();
+        else if (this._buttonSize !== undefined)
             this._syncGeometry();
     }
 
@@ -440,6 +451,15 @@ class TrafficLightOverlay {
             this._settings.get_int('resize-extra-width'));
         this._resizeExtraRight = Math.max(0,
             this._settings.get_int('resize-extra-right'));
+
+        if (this._isImageViewer) {
+            // The viewer's titlebar has a fixed height and color, so pin
+            // the mask to it instead of reusing the main-window settings.
+            this._maskWidth = IMAGE_VIEWER_MASK_WIDTH;
+            this._maskHeight = IMAGE_VIEWER_MASK_HEIGHT;
+            this._inputHeight = IMAGE_VIEWER_INPUT_HEIGHT;
+            this._topMargin = IMAGE_VIEWER_TOP_MARGIN;
+        }
 
         this._buttonSize = this._dotSize + this._dotGap;
         this._groupWidth = this._buttonSize * this._buttons.length;
