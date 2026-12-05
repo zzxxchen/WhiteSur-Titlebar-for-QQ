@@ -459,6 +459,11 @@ class TrafficLightOverlay {
             this._maskHeight = IMAGE_VIEWER_MASK_HEIGHT;
             this._inputHeight = IMAGE_VIEWER_INPUT_HEIGHT;
             this._topMargin = IMAGE_VIEWER_TOP_MARGIN;
+            // The dots are centered vertically, so the top gap is
+            // IMAGE_VIEWER_TOP_MARGIN. Give the right edge the same gap
+            // (the mask itself is inset by mask-inset from the window).
+            this._rightMargin = Math.max(0,
+                IMAGE_VIEWER_TOP_MARGIN - this._maskInset);
         }
 
         this._buttonSize = this._dotSize + this._dotGap;
