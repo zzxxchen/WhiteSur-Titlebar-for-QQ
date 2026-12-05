@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-UUID="qq-whitesur-lights@zzxxchen.github.io"
-OLD_UUID="qq-whitesur-lights@snail"
+UUID="whitesur-traffic-lights-for-qq@zzxxchen.github.io"
+OLD_UUIDS=(
+    "qq-whitesur-lights@snail"
+    "qq-whitesur-lights@zzxxchen.github.io"
+)
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST_DIR="$HOME/.local/share/gnome-shell/extensions/$UUID"
-OLD_DEST_DIR="$HOME/.local/share/gnome-shell/extensions/$OLD_UUID"
 
 mkdir -p "$DEST_DIR"
 rm -rf "$DEST_DIR"/*
@@ -24,24 +26,27 @@ cp -a \
 glib-compile-schemas "$DEST_DIR/schemas"
 
 if command -v gnome-extensions >/dev/null 2>&1; then
-    if gnome-extensions info "$OLD_UUID" >/dev/null 2>&1; then
-        gnome-extensions disable "$OLD_UUID" || true
-    fi
+    for old_uuid in "${OLD_UUIDS[@]}"; do
+        if gnome-extensions info "$old_uuid" >/dev/null 2>&1; then
+            gnome-extensions disable "$old_uuid" || true
+        fi
+    done
 fi
 
-# Migrate the enabled-extensions list from the old UUID to the new one.
-python3 - "$OLD_UUID" "$UUID" <<'PY'
+# Migrate the enabled-extensions list to the new UUID.
+python3 - "$UUID" "${OLD_UUIDS[@]}" <<'PY'
 import ast
 import subprocess
 import sys
 
-old_uuid, new_uuid = sys.argv[1], sys.argv[2]
+new_uuid = sys.argv[1]
+old_uuids = set(sys.argv[2:])
 raw = subprocess.check_output(
     ['gsettings', 'get', 'org.gnome.shell', 'enabled-extensions'],
     text=True,
 ).strip()
 enabled = [] if raw == '@as []' else list(ast.literal_eval(raw))
-enabled = [item for item in enabled if item != old_uuid]
+enabled = [item for item in enabled if item not in old_uuids]
 if new_uuid not in enabled:
     enabled.append(new_uuid)
 value = '[' + ', '.join(repr(item) for item in enabled) + ']'
@@ -50,10 +55,10 @@ subprocess.check_call(
 )
 PY
 
-# The old directory is only a copy of the previous install.
-if [ -d "$OLD_DEST_DIR" ]; then
-    rm -rf "$OLD_DEST_DIR"
-fi
+# The old directories are only copies of previous installs.
+for old_uuid in "${OLD_UUIDS[@]}"; do
+    rm -rf "$HOME/.local/share/gnome-shell/extensions/$old_uuid"
+done
 
 if command -v gnome-extensions >/dev/null 2>&1; then
     if gnome-extensions info "$UUID" >/dev/null 2>&1; then

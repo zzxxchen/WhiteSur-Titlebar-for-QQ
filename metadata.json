@@ -1,5 +1,5 @@
 {
-  "uuid": "qq-whitesur-lights@zzxxchen.github.io",
+  "uuid": "whitesur-traffic-lights-for-qq@zzxxchen.github.io",
   "name": "WhiteSur Traffic Lights for QQ",
   "description": "A standalone GNOME Shell extension that adds WhiteSur-style traffic-light window controls to QQ, without modifying QQ or injecting code.\n\nIt only samples a small region of QQ's own titlebar locally to match modal dimming; it does not capture the screen, store images, or send data anywhere.\n\nNot affiliated with Tencent. QQ is a trademark of Tencent.",
   "shell-version": [
