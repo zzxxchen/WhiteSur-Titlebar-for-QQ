@@ -21,6 +21,7 @@ class TrafficLightOverlay {
         this._connections = [];
         this._isLoginWindow = false;
         this._isPanelWindow = false;
+        this._isImageViewer = false;
         this._surfaceActor = null;
         this._surfaceSizeId = 0;
         this._resizing = false;
@@ -285,36 +286,55 @@ class TrafficLightOverlay {
 
     _updateWindowKind() {
         const rect = this._metaWindow.get_frame_rect();
+        const title = this._metaWindow.get_title() || '';
+        const settingsTitle = /设置|偏好|settings|preferences/i.test(title);
+        const imageTitle = /图片查看器|image\s*viewer|photo\s*viewer/i.test(title);
         const login = rect.width === 640 && rect.height === 424;
 
         // QQ's settings and other secondary "light" windows have no minimum
         // size. The main window requires at least 820x580; separate chat
         // windows require 400x580. This lets us distinguish the flat-header
         // settings panel from normal windows without sampling its pixels.
+        //
+        // QQ's image viewer also has no minimum size, but keeps the plain
+        // "QQ" title and paints its own dark backdrop regardless of the
+        // shell theme. Treat it as a dark window of its own.
         let panel = false;
+        let image = imageTitle;
+        let minWidth = -1;
+        let minHeight = -1;
+
         if (!login) {
             try {
-                const [minWidth, minHeight] = this._metaWindow.get_min_size();
-                panel = minWidth === 0 && minHeight === 0;
+                [minWidth, minHeight] = this._metaWindow.get_min_size();
             } catch {
                 // Older Meta versions may not expose size hints.
             }
 
-            if (!panel) {
-                const title = this._metaWindow.get_title() || '';
-                panel = /设置|偏好|settings|preferences/i.test(title);
+            if (minWidth === 0 && minHeight === 0) {
+                if (!image && !settingsTitle && /^qq$/i.test(title.trim()))
+                    image = true;
+
+                if (!image)
+                    panel = true;
+            } else if (settingsTitle) {
+                panel = true;
             }
         }
 
-        if (login === this._isLoginWindow && panel === this._isPanelWindow)
+        if (login === this._isLoginWindow &&
+            panel === this._isPanelWindow &&
+            image === this._isImageViewer)
             return;
 
         this._isLoginWindow = login;
         this._isPanelWindow = panel;
+        this._isImageViewer = image;
         this._setClass('qq-wsl-login', login);
         this._setClass('qq-wsl-panel', panel);
+        this._setClass('qq-wsl-image', image);
+        this._updateTheme();
         this._syncButtonVisibility();
-        this._updateInactiveTone();
 
         if (this._buttonSize !== undefined)
             this._syncGeometry();
@@ -338,8 +358,8 @@ class TrafficLightOverlay {
 
     _updateTheme() {
         const settings = St.Settings.get();
-        const dark = settings &&
-            settings.color_scheme === St.SystemColorScheme.PREFER_DARK;
+        const dark = this._isImageViewer || (settings &&
+            settings.color_scheme === St.SystemColorScheme.PREFER_DARK);
         this._setClass('qq-wsl-dark', dark);
         this._updateInactiveTone();
     }
