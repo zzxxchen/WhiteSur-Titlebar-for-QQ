@@ -39,36 +39,37 @@
 }
 
 /* QQ dims the whole window with a ~50% black modal overlay (for example
- * while the "invite to group" dialog is open), and the window also loses
- * focus. Match the dimmed titlebar instead of leaving a bright strip. */
-.qq-wsl-strip.qq-wsl-inactive {
+ * while the "invite to group" dialog is open). The extension samples the
+ * native titlebar and applies this class only when that overlay is present,
+ * so a normally unfocused window keeps the bright titlebar color. */
+.qq-wsl-strip.qq-wsl-dimmed {
     background-color: #797979;
 }
 
-.qq-wsl-strip.qq-wsl-dark.qq-wsl-inactive {
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-dimmed {
     background-color: #2c2c2c;
 }
 
-.qq-wsl-strip.qq-wsl-panel.qq-wsl-inactive {
+.qq-wsl-strip.qq-wsl-panel.qq-wsl-dimmed {
     background-color: #7b7b7b;
 }
 
-.qq-wsl-strip.qq-wsl-dark.qq-wsl-panel.qq-wsl-inactive {
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-panel.qq-wsl-dimmed {
     background-color: #080808;
 }
 
-.qq-wsl-strip.qq-wsl-login.qq-wsl-inactive {
+.qq-wsl-strip.qq-wsl-login.qq-wsl-dimmed {
     background-color: #7c787e;
 }
 
-.qq-wsl-strip.qq-wsl-dark.qq-wsl-login.qq-wsl-inactive {
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-login.qq-wsl-dimmed {
     background-color: #110b11;
     background-gradient-direction: vertical;
     background-gradient-start: #110b11;
     background-gradient-end: #100a0f;
 }
 
-.qq-wsl-strip.qq-wsl-image.qq-wsl-inactive {
+.qq-wsl-strip.qq-wsl-image.qq-wsl-dimmed {
     background-color: #090909;
 }
 

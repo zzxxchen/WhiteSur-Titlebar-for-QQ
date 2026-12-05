@@ -1,9 +1,16 @@
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import Mtk from 'gi://Mtk';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
+
+// The native titlebar is sampled from the window actor itself; this keeps
+// our own mask out of the sample and also works for occluded windows.
+Gio._promisify(Shell.Screenshot, 'composite_to_stream');
 
 const BUTTONS = [
     {styleClass: 'qq-wsl-min', action: 'minimize'},
@@ -34,6 +41,10 @@ class TrafficLightOverlay {
         this._isLoginWindow = false;
         this._isPanelWindow = false;
         this._isImageViewer = false;
+        this._isDark = false;
+        this._dimmed = false;
+        this._sampling = false;
+        this._dimSampleSource = 0;
         this._surfaceActor = null;
         this._surfaceSizeId = 0;
         this._resizing = false;
@@ -188,6 +199,15 @@ class TrafficLightOverlay {
         this.syncMetrics();
         this.syncVisibility();
         this.raise();
+
+        // QQ paints its own modal dim layer inside the window. Sample the
+        // native titlebar periodically so the mask can match it without
+        // relying on focus (the invite dialog keeps the window focused).
+        this._dimSampleSource = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT, 750, () => {
+                this._updateDimState();
+                return GLib.SOURCE_CONTINUE;
+            });
     }
 
     _connect(object, signal, callback) {
@@ -484,6 +504,7 @@ class TrafficLightOverlay {
         const settings = St.Settings.get();
         const dark = this._isImageViewer || (settings &&
             settings.color_scheme === St.SystemColorScheme.PREFER_DARK);
+        this._isDark = dark;
         this._setClass('qq-wsl-dark', dark);
         this._updateInactiveTone();
     }
@@ -496,6 +517,126 @@ class TrafficLightOverlay {
         this._setClass('qq-wsl-maximized',
             this._metaWindow.maximizedHorizontally &&
             this._metaWindow.maximizedVertically);
+    }
+
+    _setDimmed(dimmed) {
+        if (this._destroyed || this._dimmed === dimmed)
+            return;
+
+        this._dimmed = dimmed;
+        this._setClass('qq-wsl-dimmed', dimmed);
+    }
+
+    _baseTitlebarBrightness() {
+        if (this._isImageViewer)
+            return 19;
+
+        if (this._isLoginWindow)
+            return this._isDark ? 31 : 247;
+
+        if (this._isPanelWindow)
+            return this._isDark ? 17 : 245;
+
+        return this._isDark ? 89 : 242;
+    }
+
+    _updateDimState() {
+        if (this._destroyed)
+            return;
+
+        // The login header has its own gradient and no invite-style modal.
+        if (this._isLoginWindow ||
+            !this._visualContainer ||
+            !this._visualContainer.visible) {
+            this._setDimmed(false);
+            return;
+        }
+
+        this._sampleTitlebar();
+    }
+
+    async _sampleTitlebar() {
+        if (this._destroyed || this._sampling)
+            return;
+
+        const rect = this._metaWindow.get_frame_rect();
+        const sampleWidth = 24;
+        const sampleHeight = 8;
+        const maskWidth = this._effectiveInputWidth(rect);
+        const sampleX = rect.x + rect.width - maskWidth - 40;
+        const sampleY = rect.y + 10;
+
+        // Keep the sample inside the native titlebar, well to the left of
+        // our own mask so the mask background cannot pollute the result.
+        if (rect.width < maskWidth + sampleWidth + 80 ||
+            rect.height < sampleHeight + 20 ||
+            sampleX < rect.x + 8) {
+            return;
+        }
+
+        this._sampling = true;
+        let stream = null;
+
+        try {
+            const sample = new Mtk.Rectangle({
+                x: sampleX,
+                y: sampleY,
+                width: sampleWidth,
+                height: sampleHeight,
+            });
+            const content = this._windowActor.paint_to_content(sample);
+            if (!content)
+                return;
+
+            const texture = content.get_texture();
+            if (!texture)
+                return;
+
+            stream = Gio.MemoryOutputStream.new_resizable();
+            const pixbuf = await Shell.Screenshot.composite_to_stream(
+                texture, 0, 0, -1, -1, 1,
+                null, 0, 0, 1, stream);
+
+            if (this._destroyed || !pixbuf)
+                return;
+
+            const pixels = pixbuf.get_pixels();
+            const width = pixbuf.get_width();
+            const height = pixbuf.get_height();
+            const stride = pixbuf.get_rowstride();
+            const channels = pixbuf.get_n_channels();
+            if (width <= 0 || height <= 0)
+                return;
+
+            const values = [];
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const offset = y * stride + x * channels;
+                    values.push(
+                        (pixels[offset] +
+                         pixels[offset + 1] +
+                         pixels[offset + 2]) / 3);
+                }
+            }
+            values.sort((a, b) => a - b);
+            const median = values[Math.floor(values.length / 2)];
+
+            // QQ's modal overlay is roughly a 50% black layer, so the
+            // dimmed titlebar is clearly darker than the normal one in
+            // both light and dark themes.
+            this._setDimmed(median < this._baseTitlebarBrightness() * 0.7);
+        } catch {
+            // The actor may be between frames, moving, or unmanaging.
+        } finally {
+            if (stream) {
+                try {
+                    stream.close(null);
+                } catch {
+                    // The stream may already be closed.
+                }
+            }
+            this._sampling = false;
+        }
     }
 
     _syncHover() {
@@ -839,6 +980,15 @@ class TrafficLightOverlay {
 
         this._destroyed = true;
         this._cancelResizeReset();
+
+        if (this._dimSampleSource) {
+            try {
+                GLib.source_remove(this._dimSampleSource);
+            } catch {
+                // The source may already have been removed.
+            }
+            this._dimSampleSource = 0;
+        }
 
         for (const [object, id] of this._connections) {
             try {
