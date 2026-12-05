@@ -18,7 +18,8 @@ A standalone GNOME Shell extension that adds WhiteSur-style traffic-light window
 - UUID：`whitesur-traffic-lights-for-qq@zzxxchen.github.io`
 
 ```bash
-cd ~/GitHub/qq-whitesur-lights
+git clone https://github.com/zzxxchen/WhiteSur-Traffic-Lights-for-QQ.git
+cd WhiteSur-Traffic-Lights-for-QQ
 ./install.sh
 ```
 
@@ -37,7 +38,7 @@ QQ 的进程、文件、签名和内存都看不到这个扩展。
 ## 卸载
 
 ```bash
-cd ~/GitHub/qq-whitesur-lights
+cd WhiteSur-Traffic-Lights-for-QQ
 ./uninstall.sh
 ```
 
