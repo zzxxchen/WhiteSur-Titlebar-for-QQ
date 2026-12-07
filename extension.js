@@ -26,6 +26,12 @@ const IMAGE_VIEWER_TOP_MARGIN = 8;
 // press on a dot is never mistaken for the start of a window drag.
 const DRAG_BUTTON_GAP = 4;
 
+// Meta.GrabOp values embed META_GRAB_OP_WINDOW_FLAG_UNCONSTRAINED (1 << 10).
+// GJS does not expose that flag separately, so derive it from the exported
+// enum instead of keeping another magic number in _isHorizontalResize().
+const GRAB_OP_UNCONSTRAINED =
+    Meta.GrabOp.MOVING_UNCONSTRAINED & ~Meta.GrabOp.MOVING;
+
 // The native titlebar is sampled when the window is damaged (the modal
 // overlay causes a repaint), with a throttled fallback for idle windows.
 const DIM_SAMPLE_FALLBACK_MS = 500;
@@ -45,6 +51,7 @@ class TrafficLightOverlay {
         this._isDark = false;
         this._dimmed = false;
         this._sampling = false;
+        this._sampleGeneration = 0;
         this._dimSampleSource = 0;
         this._dimSamplePending = 0;
         this._dimSampleMissed = false;
@@ -212,7 +219,16 @@ class TrafficLightOverlay {
         // windows that are not repainting.
         this._dimSampleSource = GLib.timeout_add(
             GLib.PRIORITY_DEFAULT, DIM_SAMPLE_FALLBACK_MS, () => {
-                this._scheduleDimSample(DIM_SAMPLE_DELAY_MS);
+                if (this._destroyed)
+                    return GLib.SOURCE_REMOVE;
+
+                // Do not wake up for hidden/minimized windows. The timer
+                // keeps running, so sampling resumes after unminimize.
+                if (!this._metaWindow.minimized &&
+                    this._windowActor.visible &&
+                    this._visualContainer.visible)
+                    this._scheduleDimSample(DIM_SAMPLE_DELAY_MS);
+
                 return GLib.SOURCE_CONTINUE;
             });
         this._scheduleDimSample(DIM_SAMPLE_DELAY_MS);
@@ -344,9 +360,9 @@ class TrafficLightOverlay {
     }
 
     _isHorizontalResize(op) {
-        // Strip META_GRAB_OP_WINDOW_FLAG_UNCONSTRAINED so corner/east/west
-        // resizes compare equal to the plain enum values.
-        op &= ~1024;
+        // Strip the unconstrained flag so corner/east/west resizes compare
+        // equal to the plain enum values.
+        op &= ~GRAB_OP_UNCONSTRAINED;
 
         switch (op) {
         case Meta.GrabOp.RESIZING_E:
@@ -390,6 +406,9 @@ class TrafficLightOverlay {
         this._surfaceActor = surface;
         this._visualAlignConstraint.source = surface;
         surface.add_child(this._visualContainer);
+        // A new surface may have different content; discard a sample that
+        // started against the previous one.
+        this._sampleGeneration++;
         this._surfaceSizeId = surface.connect(
             'notify::size', () => this._syncGeometry());
         this._syncGeometry();
@@ -470,6 +489,11 @@ class TrafficLightOverlay {
             image === this._isImageViewer)
             return;
 
+        // The sample's base brightness depends on the window kind. Invalidate
+        // any sample already in flight so its pixels cannot be interpreted
+        // with the new kind's brightness.
+        this._sampleGeneration++;
+
         const imageChanged = image !== this._isImageViewer;
         this._isLoginWindow = login;
         this._isPanelWindow = panel;
@@ -512,6 +536,8 @@ class TrafficLightOverlay {
         const settings = St.Settings.get();
         const dark = this._isImageViewer || (settings &&
             settings.color_scheme === St.SystemColorScheme.PREFER_DARK);
+        if (this._isDark !== dark)
+            this._sampleGeneration++;
         this._isDark = dark;
         this._setClass('qq-wsl-dark', dark);
         this._updateInactiveTone();
@@ -600,6 +626,12 @@ class TrafficLightOverlay {
             return;
 
         const rect = this._metaWindow.get_frame_rect();
+        // MetaWindowActor.paint_to_content() expects its clip in the window
+        // actor's parent coordinate space (the stage, because window_group
+        // sits at 0,0). get_frame_rect() is already in that space, so do not
+        // subtract the actor's buffer position here. Mutter intersects the
+        // clip with the actor's own buffer rect, and GNOME Shell's
+        // windowManager.js passes oldFrameRect the same way.
         const sampleWidth = 24;
         const sampleHeight = 8;
         const maskWidth = this._effectiveInputWidth(rect);
@@ -615,6 +647,7 @@ class TrafficLightOverlay {
         }
 
         this._sampling = true;
+        const generation = this._sampleGeneration;
         let stream = null;
 
         try {
@@ -639,6 +672,18 @@ class TrafficLightOverlay {
 
             if (this._destroyed || !pixbuf)
                 return;
+
+            if (this._metaWindow.minimized ||
+                !this._visualContainer.visible)
+                return;
+
+            if (generation !== this._sampleGeneration) {
+                // Window kind, theme, or surface changed while the async
+                // texture read was in flight. Re-sample instead of applying
+                // pixels to the new state.
+                this._dimSampleMissed = true;
+                return;
+            }
 
             const pixels = pixbuf.get_pixels();
             const width = pixbuf.get_width();
