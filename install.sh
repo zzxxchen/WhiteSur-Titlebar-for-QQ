@@ -18,6 +18,7 @@ DEST_DIR="$EXT_ROOT/$UUID"
 STAGING_DIR=""
 BACKUP_DIR=""
 ENABLED_UPDATED=1
+declare -A OLD_WAS_ENABLED=()
 
 warn() {
     printf '警告: %s\n' "$*" >&2
@@ -43,6 +44,17 @@ cleanup() {
             warn "无法自动恢复旧版本，备份仍在: $BACKUP_DIR"
         fi
         BACKUP_DIR=""
+    fi
+
+    # If a late step failed after the legacy UUIDs were disabled, put back
+    # only the ones that were enabled before this install.
+    if [[ "$status" -ne 0 ]] && command -v gnome-extensions >/dev/null 2>&1; then
+        for old_uuid in "${OLD_UUIDS[@]}"; do
+            if [[ "${OLD_WAS_ENABLED[$old_uuid]:-0}" -eq 1 &&
+                  -d "$EXT_ROOT/$old_uuid" ]]; then
+                gnome-extensions enable "$old_uuid" >/dev/null 2>&1 || true
+            fi
+        done
     fi
 
     return "$status"
@@ -83,14 +95,6 @@ cp -a -- \
 
 glib-compile-schemas "$STAGING_DIR/schemas"
 
-if command -v gnome-extensions >/dev/null 2>&1; then
-    for old_uuid in "${OLD_UUIDS[@]}"; do
-        gnome-extensions disable "$old_uuid" >/dev/null 2>&1 || true
-    done
-else
-    warn "未找到 gnome-extensions，将只更新 enabled-extensions"
-fi
-
 # Move the previous install aside first. If anything below fails, the EXIT
 # trap restores it instead of leaving a half-copied extension behind.
 BACKUP_DIR="$EXT_ROOT/.${UUID}.backup.$$"
@@ -101,6 +105,21 @@ if ! mv -- "$STAGING_DIR" "$DEST_DIR"; then
     die "无法写入扩展目录: $DEST_DIR"
 fi
 STAGING_DIR=""
+
+# Disable legacy UUIDs only after the new files are in place, so a failed
+# copy or schema build cannot change their enabled state. Record which ones
+# were enabled so cleanup can restore them on a later failure.
+if command -v gnome-extensions >/dev/null 2>&1; then
+    enabled_uuids="$(gnome-extensions list --enabled 2>/dev/null || true)"
+    for old_uuid in "${OLD_UUIDS[@]}"; do
+        if grep -Fxq -- "$old_uuid" <<<"$enabled_uuids"; then
+            OLD_WAS_ENABLED["$old_uuid"]=1
+        fi
+        gnome-extensions disable "$old_uuid" >/dev/null 2>&1 || true
+    done
+else
+    warn "未找到 gnome-extensions，将只更新 enabled-extensions"
+fi
 
 # Migrate the enabled-extensions list to the new UUID. GSettings or D-Bus may
 # be unavailable in a bare TTY; warn and continue instead of aborting the
