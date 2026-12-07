@@ -184,6 +184,7 @@ class TrafficLightOverlay {
         this._connect(this._metaWindow, 'notify::resizeable', () => this._updateWindowKind());
         this._connect(this._metaWindow, 'notify::appears-focused', () => {
             this._syncButtonState();
+            this._syncGeometry();
             this.syncVisibility();
         });
         this._connect(this._metaWindow, 'notify::maximized-horizontally',
@@ -1009,6 +1010,19 @@ class TrafficLightOverlay {
                     Math.max(1, inputWidth + extraLeft + extraRight),
                     this._inputHeight);
                 button.set_position(0, 0);
+            } else if (index === this._inputButtons.length - 1) {
+                // The right margin is still part of QQ's native close hit
+                // area. Extend the transparent close button to the window
+                // edge so hovering there cannot reveal the native button and
+                // its "关闭" tooltip.
+                const closeWidth = this._buttonSize + this._rightMargin +
+                    extraRight;
+                button.set_size(Math.max(1, closeWidth), this._buttonSize);
+                button.set_position(
+                    inputWidth + extraLeft - this._buttonSize -
+                        this._rightMargin,
+                    this._maskTop + this._buttonY
+                );
             } else {
                 button.set_size(this._buttonSize, this._buttonSize);
                 button.set_position(
@@ -1017,51 +1031,83 @@ class TrafficLightOverlay {
                 );
             }
         });
+
+        this._syncInputInteractivity();
     }
 
-    _isInputOccluded(rect, width) {
-        const inputRect = {
-            x: rect.x + rect.width - width,
-            y: rect.y,
-            width,
-            height: this._inputHeight,
-        };
+    _getHigherWindows() {
+        const windows = global.display.sort_windows_by_stacking(
+            global.get_window_actors()
+                .map(actor => actor.metaWindow)
+                .filter(window => window !== null));
+        const index = windows.indexOf(this._metaWindow);
+        if (index < 0)
+            return [];
 
-        try {
-            const windows = global.display.sort_windows_by_stacking(
-                global.get_window_actors()
-                    .map(actor => actor.metaWindow)
-                    .filter(window => window !== null));
-            const index = windows.indexOf(this._metaWindow);
-            if (index < 0)
+        const activeWorkspace = global.workspace_manager.get_active_workspace();
+
+        return windows.slice(index + 1).filter(window => {
+            if (window === this._metaWindow ||
+                window.minimized ||
+                !window.showing_on_its_workspace() ||
+                !window.located_on_workspace(activeWorkspace))
                 return false;
 
-            const activeWorkspace = global.workspace_manager.get_active_workspace();
+            const type = window.get_window_type();
+            return type !== Meta.WindowType.DESKTOP &&
+                type !== Meta.WindowType.DOCK &&
+                type !== Meta.WindowType.TOOLTIP;
+        });
+    }
 
-            for (const window of windows.slice(index + 1)) {
-                if (window === this._metaWindow ||
-                    window.minimized ||
-                    !window.showing_on_its_workspace() ||
-                    !window.located_on_workspace(activeWorkspace))
-                    continue;
+    _rectIsOccluded(rect, windows) {
+        return windows.some(window => {
+            const other = window.get_frame_rect();
+            return other.x < rect.x + rect.width &&
+                other.x + other.width > rect.x &&
+                other.y < rect.y + rect.height &&
+                other.y + other.height > rect.y;
+        });
+    }
 
-                const type = window.get_window_type();
-                if (type === Meta.WindowType.DESKTOP ||
-                    type === Meta.WindowType.DOCK)
-                    continue;
+    _syncInputInteractivity() {
+        if (this._destroyed || !this._inputActor)
+            return;
 
-                const other = window.get_frame_rect();
-                if (other.x < inputRect.x + inputRect.width &&
-                    other.x + other.width > inputRect.x &&
-                    other.y < inputRect.y + inputRect.height &&
-                    other.y + other.height > inputRect.y)
-                    return true;
-            }
+        let windows;
+        try {
+            windows = this._getHigherWindows();
         } catch {
-            // If stacking cannot be queried, err on the side of showing input.
+            // If stacking cannot be queried, keep input active.
+            windows = [];
         }
 
-        return false;
+        const actorX = this._inputActor.x;
+        const actorY = this._inputActor.y;
+        const rectFor = actor => ({
+            x: actorX + actor.x,
+            y: actorY + actor.y,
+            width: actor.width,
+            height: actor.height,
+        });
+
+        // A higher window only covers part of the mask. Disabling the whole
+        // input layer would expose QQ's native buttons in the remaining
+        // area, so disable only the individual hit targets it actually
+        // covers.
+        for (const button of this._inputButtons) {
+            const reactive = button.visible &&
+                !this._rectIsOccluded(rectFor(button), windows);
+            button.reactive = reactive;
+
+            if (!reactive) {
+                button.remove_style_pseudo_class('hover');
+                button.remove_style_pseudo_class('active');
+            }
+        }
+
+        this._dragActor.reactive = this._dragActor.visible &&
+            !this._rectIsOccluded(rectFor(this._dragActor), windows);
     }
 
     syncVisibility() {
@@ -1100,16 +1146,16 @@ class TrafficLightOverlay {
         this._visualContainer.visible = visualVisible;
         this._actor.visible = visualVisible;
 
-        const rect = this._metaWindow.get_frame_rect();
         const inputVisible = visualVisible &&
             !this._closing &&
             !this._metaWindow.minimized &&
-            !this._overviewActive &&
-            !this._isInputOccluded(rect, this._effectiveInputWidth(rect));
+            !this._overviewActive;
         this._inputActor.visible = inputVisible;
 
         if (!inputVisible)
             this._clearInputState();
+        else
+            this._syncInputInteractivity();
 
         if (visualVisible) {
             this.raise();
