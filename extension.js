@@ -52,6 +52,7 @@ class TrafficLightOverlay {
         this._dimmed = false;
         this._sampling = false;
         this._sampleGeneration = 0;
+        this._samplingVisible = false;
         this._dimSampleSource = 0;
         this._dimSamplePending = 0;
         this._dimSampleMissed = false;
@@ -670,7 +671,7 @@ class TrafficLightOverlay {
                 texture, 0, 0, -1, -1, 1,
                 null, 0, 0, 1, stream);
 
-            if (this._destroyed || !pixbuf)
+            if (this._destroyed || !this._visualContainer || !pixbuf)
                 return;
 
             if (this._metaWindow.minimized ||
@@ -1023,7 +1024,7 @@ class TrafficLightOverlay {
     }
 
     syncVisibility() {
-        if (this._destroyed)
+        if (this._destroyed || !this._visualContainer)
             return;
 
         const onActiveWorkspace = this._metaWindow.is_on_all_workspaces() ||
@@ -1038,6 +1039,18 @@ class TrafficLightOverlay {
             !this._metaWindow.is_fullscreen() &&
             this._windowActor.visible &&
             !this._overviewActive;
+
+        // Only invalidate in-flight samples when the sampled layer actually
+        // changes visibility. syncVisibility() is also called for focus,
+        // restack, and other events that do not affect the titlebar. Minimize
+        // keeps the visual layer attached for the animation, so track
+        // sampling visibility separately: a sample started before minimizing
+        // must not be applied after the window is restored.
+        const samplingVisible = visualVisible && !this._metaWindow.minimized;
+        if (this._samplingVisible !== samplingVisible) {
+            this._sampleGeneration++;
+            this._samplingVisible = samplingVisible;
+        }
 
         this._visualContainer.visible = visualVisible;
         this._actor.visible = visualVisible;
