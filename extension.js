@@ -43,7 +43,9 @@ class TrafficLightOverlay {
         this._metaWindow = metaWindow;
         this._windowActor = metaWindow.get_compositor_private();
         this._destroyed = false;
+        this._closing = false;
         this._overviewActive = false;
+        this._hadSizeHints = false;
         this._connections = [];
         this._isLoginWindow = false;
         this._isPanelWindow = false;
@@ -196,6 +198,8 @@ class TrafficLightOverlay {
         this._connect(this._windowActor, 'damaged',
             () => this._onWindowDamaged());
         this._connect(this._windowActor, 'destroy', () => this.destroy());
+        this._connect(global.window_manager, 'destroy',
+            (_manager, actor) => this._onWindowDestroying(actor));
 
         // The overlay is laid out one frame behind the surface during a
         // horizontal resize, which briefly exposes QQ's native buttons.
@@ -223,9 +227,10 @@ class TrafficLightOverlay {
                 if (this._destroyed)
                     return GLib.SOURCE_REMOVE;
 
-                // Do not wake up for hidden/minimized windows. The timer
-                // keeps running, so sampling resumes after unminimize.
-                if (!this._metaWindow.minimized &&
+                // Do not wake up for hidden/minimized/closing windows. The
+                // timer keeps running, so sampling resumes after unminimize.
+                if (!this._closing &&
+                    !this._metaWindow.minimized &&
                     this._windowActor.visible &&
                     this._visualContainer.visible)
                     this._scheduleDimSample(DIM_SAMPLE_DELAY_MS);
@@ -378,8 +383,33 @@ class TrafficLightOverlay {
         }
     }
 
+    _onWindowDestroying(actor) {
+        if (this._destroyed || this._closing || actor !== this._windowActor)
+            return;
+
+        this._closing = true;
+
+        // QQ withdraws its X window before Mutter finishes the close
+        // animation. The visual layer normally lives inside the surface
+        // actor, which stops painting at that point, while the window actor
+        // still animates its last frame. Move the mask up to the window
+        // actor so it fades and scales with that frame instead of exposing
+        // QQ's native titlebar buttons.
+        const parent = this._visualContainer?.get_parent();
+        if (!parent || parent === this._windowActor)
+            return;
+
+        try {
+            parent.remove_child(this._visualContainer);
+            this._windowActor.add_child(this._visualContainer);
+            this.raise();
+        } catch {
+            // The surface or window actor may already be unmanaging.
+        }
+    }
+
     _attachToSurface() {
-        if (this._destroyed)
+        if (this._destroyed || this._closing)
             return;
 
         const surface = this._windowActor.get_first_child();
@@ -448,6 +478,8 @@ class TrafficLightOverlay {
         if (this._destroyed)
             return;
 
+        const hadSizeHints = this._hadSizeHints;
+
         const rect = this._metaWindow.get_frame_rect();
         const title = this._metaWindow.get_title() || '';
         const settingsTitle = /设置|偏好|settings|preferences/i.test(title);
@@ -475,7 +507,13 @@ class TrafficLightOverlay {
             }
 
             if (minWidth === 0 && minHeight === 0) {
-                if (!image && !settingsTitle && /^qq$/i.test(title.trim()))
+                // A QQ-titled, hint-less window is normally the image
+                // viewer. Chat windows briefly report zero hints while
+                // closing, so only use this inference when the window never
+                // had a real minimum size; a known normal window must not
+                // shrink its mask mid-close.
+                if (!image && !settingsTitle && !hadSizeHints &&
+                    /^qq$/i.test(title.trim()))
                     image = true;
 
                 if (!image)
@@ -483,6 +521,9 @@ class TrafficLightOverlay {
             } else if (settingsTitle) {
                 panel = true;
             }
+
+            if (minWidth > 0 && minHeight > 0)
+                this._hadSizeHints = true;
         }
 
         if (login === this._isLoginWindow &&
@@ -576,7 +617,7 @@ class TrafficLightOverlay {
     }
 
     _onWindowDamaged() {
-        if (this._destroyed)
+        if (this._destroyed || this._closing)
             return;
 
         if (this._sampling) {
@@ -593,7 +634,7 @@ class TrafficLightOverlay {
     }
 
     _scheduleDimSample(delayMs) {
-        if (this._destroyed || this._dimSamplePending)
+        if (this._destroyed || this._closing || this._dimSamplePending)
             return;
 
         this._dimSamplePending = GLib.timeout_add(
@@ -607,7 +648,7 @@ class TrafficLightOverlay {
     }
 
     _updateDimState() {
-        if (this._destroyed)
+        if (this._destroyed || this._closing)
             return;
 
         // The login header has its own gradient and no invite-style modal.
@@ -623,7 +664,7 @@ class TrafficLightOverlay {
     }
 
     async _sampleTitlebar() {
-        if (this._destroyed || this._sampling)
+        if (this._destroyed || this._closing || this._sampling)
             return;
 
         const rect = this._metaWindow.get_frame_rect();
@@ -1034,11 +1075,13 @@ class TrafficLightOverlay {
         // Keep the visual mask attached while the window actor is still
         // animating out (minimize fades/scales the actor itself). Hiding it
         // as soon as `minimized` flips exposes QQ's native titlebar buttons
-        // for the duration of the minimize animation.
-        const visualVisible = onActiveWorkspace &&
-            !this._metaWindow.is_fullscreen() &&
-            this._windowActor.visible &&
-            !this._overviewActive;
+        // for the duration of the minimize animation. The same applies while
+        // closing: keep the mask visible until the window actor is gone.
+        const visualVisible = this._closing ||
+            (onActiveWorkspace &&
+             !this._metaWindow.is_fullscreen() &&
+             this._windowActor.visible &&
+             !this._overviewActive);
 
         // Only invalidate in-flight samples when the sampled layer actually
         // changes visibility. syncVisibility() is also called for focus,
@@ -1046,7 +1089,9 @@ class TrafficLightOverlay {
         // keeps the visual layer attached for the animation, so track
         // sampling visibility separately: a sample started before minimizing
         // must not be applied after the window is restored.
-        const samplingVisible = visualVisible && !this._metaWindow.minimized;
+        const samplingVisible = visualVisible &&
+            !this._closing &&
+            !this._metaWindow.minimized;
         if (this._samplingVisible !== samplingVisible) {
             this._sampleGeneration++;
             this._samplingVisible = samplingVisible;
@@ -1057,6 +1102,7 @@ class TrafficLightOverlay {
 
         const rect = this._metaWindow.get_frame_rect();
         const inputVisible = visualVisible &&
+            !this._closing &&
             !this._metaWindow.minimized &&
             !this._overviewActive &&
             !this._isInputOccluded(rect, this._effectiveInputWidth(rect));
@@ -1076,15 +1122,17 @@ class TrafficLightOverlay {
     }
 
     raise() {
-        if (this._destroyed || !this._surfaceActor ||
-            !this._visualContainer.get_parent())
+        if (this._destroyed || !this._visualContainer)
+            return;
+
+        const parent = this._visualContainer.get_parent();
+        if (!parent)
             return;
 
         try {
-            this._surfaceActor.set_child_above_sibling(
-                this._visualContainer, null);
+            parent.set_child_above_sibling(this._visualContainer, null);
         } catch {
-            // The surface actor may already be unmanaging.
+            // The surface or window actor may already be unmanaging.
         }
     }
 
