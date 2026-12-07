@@ -1,5 +1,11 @@
 import Adw from 'gi://Adw';
+import GLib from 'gi://GLib';
+import Gtk from 'gi://Gtk';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+
+// GSettings changes rebuild every overlay. Wait for the user to stop typing
+// instead of tearing the overlays down on every keystroke.
+const COMMIT_DELAY_MS = 350;
 
 export default class QQWhiteSurLightsPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -21,15 +27,75 @@ export default class QQWhiteSurLightsPreferences extends ExtensionPreferences {
             title: '窗口类名',
         });
         classesRow.text = settings.get_string('window-classes');
-        classesRow.connect('changed', () => {
-            settings.set_string('window-classes', classesRow.text);
-        });
-        settings.connect('changed::window-classes', () => {
+
+        let commitSource = 0;
+        let syncing = false;
+
+        const cancelCommit = () => {
+            if (!commitSource)
+                return;
+
+            GLib.source_remove(commitSource);
+            commitSource = 0;
+        };
+
+        const commit = () => {
+            cancelCommit();
+            const value = classesRow.text;
+            if (value !== settings.get_string('window-classes'))
+                settings.set_string('window-classes', value);
+        };
+
+        const scheduleCommit = () => {
+            if (syncing)
+                return;
+
+            cancelCommit();
+            commitSource = GLib.timeout_add(
+                GLib.PRIORITY_DEFAULT, COMMIT_DELAY_MS, () => {
+                    commitSource = 0;
+                    commit();
+                    return GLib.SOURCE_REMOVE;
+                });
+        };
+
+        classesRow.connect('changed', scheduleCommit);
+        const settingsId = settings.connect('changed::window-classes', () => {
             const value = settings.get_string('window-classes');
-            if (classesRow.text !== value)
+            if (classesRow.text !== value) {
+                syncing = true;
                 classesRow.text = value;
+                syncing = false;
+            }
         });
+
+        // Flush a pending edit before the window goes away, and drop the
+        // settings connection so closing preferences does not leave it alive.
+        window.connect('close-request', () => {
+            commit();
+            return false;
+        });
+        window.connect('destroy', () => {
+            cancelCommit();
+            settings.disconnect(settingsId);
+        });
+
         windowGroup.add(classesRow);
+
+        const resetRow = new Adw.ActionRow({
+            title: '恢复默认',
+            subtitle: '将窗口类名改回 QQ,linuxqq。',
+        });
+        const resetButton = new Gtk.Button({
+            label: '恢复默认',
+            valign: Gtk.Align.CENTER,
+        });
+        resetButton.connect('clicked', () => {
+            cancelCommit();
+            settings.reset('window-classes');
+        });
+        resetRow.add_suffix(resetButton);
+        windowGroup.add(resetRow);
 
         const aboutGroup = new Adw.PreferencesGroup({
             title: '说明',
