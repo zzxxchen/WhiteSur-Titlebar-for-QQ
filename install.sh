@@ -84,7 +84,6 @@ cp -a -- \
 glib-compile-schemas "$STAGING_DIR/schemas"
 
 if command -v gnome-extensions >/dev/null 2>&1; then
-    gnome-extensions disable "$UUID" >/dev/null 2>&1 || true
     for old_uuid in "${OLD_UUIDS[@]}"; do
         gnome-extensions disable "$old_uuid" >/dev/null 2>&1 || true
     done
