@@ -73,6 +73,17 @@
     background-color: #090909;
 }
 
+/* QQ's "关于 QQ" window paints its own purple gradient behind the native
+ * titlebar. Like the login layout, use a transparent strip so the traffic
+ * lights sit directly on that background instead of a gray bar that does
+ * not match it. Keep all three buttons; this is not the login window. */
+.qq-wsl-strip.qq-wsl-about,
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-about,
+.qq-wsl-strip.qq-wsl-about.qq-wsl-dimmed,
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-about.qq-wsl-dimmed {
+    background-color: transparent;
+}
+
 /* 24px hit area; the 16px icon is right-aligned inside it. */
 .qq-wsl-button {
     background-color: transparent;

@@ -50,6 +50,7 @@ class TrafficLightOverlay {
         this._isLoginWindow = false;
         this._isPanelWindow = false;
         this._isImageViewer = false;
+        this._isAboutWindow = false;
         this._isDark = false;
         this._dimmed = false;
         this._sampling = false;
@@ -485,7 +486,9 @@ class TrafficLightOverlay {
         const title = this._metaWindow.get_title() || '';
         const settingsTitle = /设置|偏好|settings|preferences/i.test(title);
         const imageTitle = /图片查看器|image\s*viewer|photo\s*viewer/i.test(title);
-        const login = rect.width === 640 && rect.height === 424;
+        const aboutTitle = /^(?:关于(?:\s*QQ)?|about(?:\s*QQ)?)$/i.test(title.trim());
+        const about = aboutTitle;
+        const login = !about && rect.width === 640 && rect.height === 424;
 
         // QQ's settings and other secondary "light" windows have no minimum
         // size. The main window requires at least 820x580; separate chat
@@ -495,12 +498,16 @@ class TrafficLightOverlay {
         // QQ's image viewer is titled "图片查看器" and paints its own dark
         // titlebar regardless of the shell theme. Treat it as a dark
         // window of its own.
+        //
+        // The "关于 QQ" window has its own purple gradient background and
+        // is not a settings or image window, so it keeps the normal button
+        // set but uses a transparent strip (handled in the stylesheet).
         let panel = false;
         let image = imageTitle;
         let minWidth = -1;
         let minHeight = -1;
 
-        if (!login) {
+        if (!login && !about) {
             try {
                 [minWidth, minHeight] = this._metaWindow.get_min_size();
             } catch {
@@ -529,7 +536,8 @@ class TrafficLightOverlay {
 
         if (login === this._isLoginWindow &&
             panel === this._isPanelWindow &&
-            image === this._isImageViewer)
+            image === this._isImageViewer &&
+            about === this._isAboutWindow)
             return;
 
         // The sample's base brightness depends on the window kind. Invalidate
@@ -541,9 +549,11 @@ class TrafficLightOverlay {
         this._isLoginWindow = login;
         this._isPanelWindow = panel;
         this._isImageViewer = image;
+        this._isAboutWindow = about;
         this._setClass('qq-wsl-login', login);
         this._setClass('qq-wsl-panel', panel);
         this._setClass('qq-wsl-image', image);
+        this._setClass('qq-wsl-about', about);
         this._updateTheme();
         this._syncButtonVisibility();
 
@@ -652,8 +662,11 @@ class TrafficLightOverlay {
         if (this._destroyed || this._closing)
             return;
 
-        // The login header has its own gradient and no invite-style modal.
+        // The login header and the "关于 QQ" page have their own gradient
+        // backgrounds and no invite-style modal. Do not sample them and
+        // never apply the dimmed titlebar color there.
         if (this._isLoginWindow ||
+            this._isAboutWindow ||
             this._metaWindow.minimized ||
             !this._visualContainer ||
             !this._visualContainer.visible) {
