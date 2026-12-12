@@ -25,17 +25,16 @@
     background-color: #111111;
 }
 
-/* QQ's login header is a lavender/dark-purple gradient, not a flat
- * titlebar color. Match it so the mask does not read as a black bar. */
-.qq-wsl-strip.qq-wsl-login {
-    background-color: #f7f0fc;
-}
-
-.qq-wsl-strip.qq-wsl-dark.qq-wsl-login {
-    background-color: #231623;
-    background-gradient-direction: vertical;
-    background-gradient-start: #231623;
-    background-gradient-end: #20151e;
+/* QQ's login header is a lavender/dark-purple gradient in some builds and
+ * a flat near-black page in the QR-code layout. Login shows only the close
+ * dot, and that opaque dot covers QQ's native close icon, so keep the strip
+ * itself transparent and let the current login background show through
+ * instead of guessing a color that can change between QQ builds. */
+.qq-wsl-strip.qq-wsl-login,
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-login,
+.qq-wsl-strip.qq-wsl-login.qq-wsl-dimmed,
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-login.qq-wsl-dimmed {
+    background-color: transparent;
 }
 
 /* QQ dims the whole window with a ~50% black modal overlay (for example
@@ -56,17 +55,6 @@
 
 .qq-wsl-strip.qq-wsl-dark.qq-wsl-panel.qq-wsl-dimmed {
     background-color: #080808;
-}
-
-.qq-wsl-strip.qq-wsl-login.qq-wsl-dimmed {
-    background-color: #7c787e;
-}
-
-.qq-wsl-strip.qq-wsl-dark.qq-wsl-login.qq-wsl-dimmed {
-    background-color: #110b11;
-    background-gradient-direction: vertical;
-    background-gradient-start: #110b11;
-    background-gradient-end: #100a0f;
 }
 
 .qq-wsl-strip.qq-wsl-image.qq-wsl-dimmed {
