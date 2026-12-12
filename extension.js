@@ -485,37 +485,7 @@ class TrafficLightOverlay {
         const title = this._metaWindow.get_title() || '';
         const settingsTitle = /设置|偏好|settings|preferences/i.test(title);
         const imageTitle = /图片查看器|image\s*viewer|photo\s*viewer/i.test(title);
-
-        let minWidth = -1;
-        let minHeight = -1;
-        let maxWidth = -1;
-        let maxHeight = -1;
-        let resizable = true;
-        try {
-            [minWidth, minHeight] = this._metaWindow.get_min_size();
-            [maxWidth, maxHeight] = this._metaWindow.get_max_size();
-            resizable = this._metaWindow.resizeable;
-        } catch {
-            // Older Meta versions may not expose size hints.
-        }
-
-        // QQ login windows are fixed-size: they are not resizable and report
-        // minimum and maximum size hints that equal the window size. The
-        // 640x424 layout is specific to older builds; hot-updated login
-        // screens also use sizes such as 320x460 and 360x480. Detect the
-        // fixed-size window instead of hardcoding individual sizes, and keep
-        // the original 640x424 layout as a fallback in case the size hints
-        // are unavailable.
-        //
-        // Main and chat windows stay resizable, and the image viewer has no
-        // minimum size, so neither is affected by this check.
-        const fixedSize = minWidth > 0 && minHeight > 0 &&
-            Math.round(rect.width) === minWidth &&
-            Math.round(rect.height) === minHeight &&
-            ((maxWidth === minWidth && maxHeight === minHeight) ||
-             !resizable);
-        const login = !settingsTitle && !imageTitle &&
-            (fixedSize || (rect.width === 640 && rect.height === 424));
+        const login = rect.width === 640 && rect.height === 424;
 
         // QQ's settings and other secondary "light" windows have no minimum
         // size. The main window requires at least 820x580; separate chat
@@ -527,8 +497,16 @@ class TrafficLightOverlay {
         // window of its own.
         let panel = false;
         let image = imageTitle;
+        let minWidth = -1;
+        let minHeight = -1;
 
         if (!login) {
+            try {
+                [minWidth, minHeight] = this._metaWindow.get_min_size();
+            } catch {
+                // Older Meta versions may not expose size hints.
+            }
+
             if (minWidth === 0 && minHeight === 0) {
                 // A QQ-titled, hint-less window is normally the image
                 // viewer. Chat windows briefly report zero hints while
