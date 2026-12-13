@@ -545,6 +545,8 @@ class TrafficLightOverlay {
         // with the new kind's brightness.
         this._sampleGeneration++;
 
+        const loginChanged = login !== this._isLoginWindow;
+        const aboutChanged = about !== this._isAboutWindow;
         const imageChanged = image !== this._isImageViewer;
         this._isLoginWindow = login;
         this._isPanelWindow = panel;
@@ -557,10 +559,20 @@ class TrafficLightOverlay {
         this._updateTheme();
         this._syncButtonVisibility();
 
-        if (imageChanged)
+        if (imageChanged || loginChanged || aboutChanged)
             this.syncMetrics();
         else if (this._buttonSize !== undefined)
             this._syncGeometry();
+    }
+
+    _isButtonVisible(index) {
+        // Login keeps only the close dot. The "关于" window has no native
+        // maximize control, so it keeps minimize and close only.
+        if (this._isLoginWindow)
+            return BUTTONS[index].action === 'close';
+        if (this._isAboutWindow)
+            return BUTTONS[index].action !== 'maximize';
+        return true;
     }
 
     _syncButtonVisibility() {
@@ -568,8 +580,7 @@ class TrafficLightOverlay {
             return;
 
         this._buttons.forEach((button, index) => {
-            const visible = !this._isLoginWindow ||
-                BUTTONS[index].action === 'close';
+            const visible = this._isButtonVisible(index);
             button.visible = visible;
             this._inputButtons[index].visible = visible;
 
@@ -886,7 +897,25 @@ class TrafficLightOverlay {
         }
 
         this._buttonSize = this._dotSize + this._dotGap;
-        this._groupWidth = this._buttonSize * this._buttons.length;
+
+        // Login only has the close dot; the "关于" window has minimize and
+        // close but no maximize. Lay out only the visible dots so the group
+        // stays right-aligned without leaving holes.
+        //
+        // The About window's native buttons are 36px apart and sit slightly
+        // higher than QQ's normal titlebar. Match that spacing and vertical
+        // position so the opaque dots fully cover the native icons.
+        let visibleCount = this._buttons.length;
+        this._groupStep = this._buttonSize;
+        if (this._isLoginWindow) {
+            visibleCount = 1;
+        } else if (this._isAboutWindow) {
+            visibleCount = 2;
+            this._groupStep = 36;
+            this._topMargin = 8;
+        }
+        this._groupWidth = this._buttonSize +
+            Math.max(0, visibleCount - 1) * this._groupStep;
 
         const buttonY = Math.max(0,
             Math.round((this._maskHeight - this._buttonSize) / 2));
@@ -905,9 +934,9 @@ class TrafficLightOverlay {
 
         const groupX = this._maskWidth - this._rightMargin - this._groupWidth;
 
+        let visualSlot = 0;
         this._buttons.forEach((button, index) => {
             button.set_size(this._buttonSize, this._buttonSize);
-            button.set_position(groupX + index * this._buttonSize, buttonY);
 
             const icon = this._icons[index];
             icon.set_size(this._dotSize, this._dotSize);
@@ -916,14 +945,25 @@ class TrafficLightOverlay {
                 Math.round((this._buttonSize - this._dotSize) / 2)
             );
             icon.set_style(`background-size: ${this._dotSize}px ${this._dotSize}px;`);
+
+            if (this._isButtonVisible(index)) {
+                button.set_position(
+                    groupX + visualSlot * this._groupStep, buttonY);
+                visualSlot++;
+            }
         });
 
+        let inputSlot = 0;
         this._inputButtons.forEach((button, index) => {
+            if (!this._isButtonVisible(index))
+                return;
+
             button.set_size(this._buttonSize, this._buttonSize);
             button.set_position(
-                groupX + index * this._buttonSize,
+                groupX + inputSlot * this._groupStep,
                 this._maskTop + buttonY
             );
+            inputSlot++;
         });
 
         this._syncButtonVisibility();
@@ -1011,11 +1051,22 @@ class TrafficLightOverlay {
         this._dragActor.set_position(0, this._maskTop);
         this._dragActor.visible = !this._isLoginWindow && dragWidth > 0;
 
+        let visualSlot = 0;
         this._buttons.forEach((button, index) => {
-            button.set_position(visualGroupX + index * this._buttonSize, buttonY);
+            if (!this._isButtonVisible(index))
+                return;
+
+            button.set_position(
+                visualGroupX + visualSlot * this._groupStep, buttonY);
+            visualSlot++;
         });
+
+        let inputSlot = 0;
         this._inputButtons.forEach((button, index) => {
-            if (this._isLoginWindow && index === this._inputButtons.length - 1) {
+            if (!this._isButtonVisible(index))
+                return;
+
+            if (this._isLoginWindow) {
                 // Cover QQ's whole native close hover area with the reactive
                 // button. A transparent container alone does not reliably
                 // block pointer events outside its child buttons.
@@ -1023,7 +1074,7 @@ class TrafficLightOverlay {
                     Math.max(1, inputWidth + extraLeft + extraRight),
                     this._inputHeight);
                 button.set_position(0, 0);
-            } else if (index === this._inputButtons.length - 1) {
+            } else if (BUTTONS[index].action === 'close') {
                 // The right margin is still part of QQ's native close hit
                 // area. Extend the transparent close button to the window
                 // edge so hovering there cannot reveal the native button and
@@ -1037,12 +1088,20 @@ class TrafficLightOverlay {
                     this._maskTop + this._buttonY
                 );
             } else {
-                button.set_size(this._buttonSize, this._buttonSize);
+                // On the About window the visible dots are spaced further
+                // apart than the button width. Widen the transparent hit
+                // area to the full step so the native control's hover area
+                // cannot peek through the gap between the dots.
+                const width = this._isAboutWindow
+                    ? this._groupStep
+                    : this._buttonSize;
+                button.set_size(width, this._buttonSize);
                 button.set_position(
-                    inputGroupX + index * this._buttonSize,
+                    inputGroupX + inputSlot * this._groupStep,
                     this._maskTop + this._buttonY
                 );
             }
+            inputSlot++;
         });
 
         this._syncInputInteractivity();
