@@ -76,11 +76,19 @@
 /* QQ's "关于 QQ" window paints its own purple gradient behind the native
  * titlebar. Like the login layout, use a transparent strip so the traffic
  * lights sit directly on that background instead of a gray bar that does
- * not match it. Keep all three buttons; this is not the login window. */
+ * not match it. Only minimize and close are shown (the window has no
+ * maximize control). */
 .qq-wsl-strip.qq-wsl-about,
 .qq-wsl-strip.qq-wsl-dark.qq-wsl-about,
 .qq-wsl-strip.qq-wsl-about.qq-wsl-dimmed,
 .qq-wsl-strip.qq-wsl-dark.qq-wsl-about.qq-wsl-dimmed {
+    background-color: transparent;
+}
+
+/* Small background-colored patch over QQ's native minimize glyph, which
+ * would otherwise peek out left of the yellow dot. extension.js fills the
+ * color from the surrounding gradient at runtime. */
+.qq-wsl-about-cover {
     background-color: transparent;
 }
 

@@ -22,6 +22,19 @@ const IMAGE_VIEWER_MASK_HEIGHT = 32;
 const IMAGE_VIEWER_INPUT_HEIGHT = 32;
 const IMAGE_VIEWER_TOP_MARGIN = 8;
 
+// QQ's "关于" window paints its own minimize and close glyphs inside the
+// client area. The two-button layout uses the normal 24px spacing, which
+// leaves the native minimize dash (about 12px wide) exposed to the left of
+// the yellow dot. Cover that strip with a patch of the surrounding
+// background, sampled a few pixels above the dots so it blends with QQ's
+// gradient instead of turning the titlebar opaque.
+const ABOUT_COVER_RIGHT = 64;
+const ABOUT_COVER_TOP = 12;
+const ABOUT_COVER_WIDTH = 14;
+const ABOUT_COVER_HEIGHT = 9;
+const ABOUT_SAMPLE_TOP = 3;
+const ABOUT_SAMPLE_HEIGHT = 4;
+
 // Keep the draggable area a few pixels away from the traffic lights so a
 // press on a dot is never mistaken for the start of a window drag.
 const DRAG_BUTTON_GAP = 4;
@@ -53,6 +66,7 @@ class TrafficLightOverlay {
         this._isAboutWindow = false;
         this._isDark = false;
         this._dimmed = false;
+        this._aboutCoverColor = null;
         this._sampling = false;
         this._sampleGeneration = 0;
         this._samplingVisible = false;
@@ -79,6 +93,19 @@ class TrafficLightOverlay {
             x_expand: false,
             y_expand: false,
         });
+
+        // Opaque patch that hides the "关于" window's native minimize glyph.
+        // It is painted before the buttons so the dots stay on top, and its
+        // background color is filled from the surrounding QQ gradient.
+        this._aboutCover = new St.Widget({
+            style_class: 'qq-wsl-about-cover',
+            reactive: false,
+            can_focus: false,
+            x_expand: false,
+            y_expand: false,
+            visible: false,
+        });
+        this._actor.add_child(this._aboutCover);
 
         this._icons = [];
         this._buttons = BUTTONS.map(({styleClass}) => {
@@ -600,11 +627,25 @@ class TrafficLightOverlay {
         const settings = St.Settings.get();
         const dark = this._isImageViewer || (settings &&
             settings.color_scheme === St.SystemColorScheme.PREFER_DARK);
-        if (this._isDark !== dark)
+        if (this._isDark !== dark) {
             this._sampleGeneration++;
+            this._aboutCoverColor = null;
+        }
         this._isDark = dark;
         this._setClass('qq-wsl-dark', dark);
         this._updateInactiveTone();
+        this._updateAboutCoverTone();
+    }
+
+    _updateAboutCoverTone() {
+        if (this._destroyed || !this._aboutCover || this._aboutCoverColor)
+            return;
+
+        // Fallback until the first background sample arrives; the About
+        // window is white-ish in the light theme and deep purple in dark.
+        this._aboutCover.set_style(this._isDark
+            ? 'background-color: rgb(42, 25, 52);'
+            : 'background-color: rgb(241, 240, 255);');
     }
 
     _syncButtonState() {
@@ -674,14 +715,19 @@ class TrafficLightOverlay {
             return;
 
         // The login header and the "关于 QQ" page have their own gradient
-        // backgrounds and no invite-style modal. Do not sample them and
-        // never apply the dimmed titlebar color there.
+        // backgrounds and no invite-style modal. Never apply the dimmed
+        // titlebar color there.
         if (this._isLoginWindow ||
-            this._isAboutWindow ||
             this._metaWindow.minimized ||
             !this._visualContainer ||
             !this._visualContainer.visible) {
             this._setDimmed(false);
+            return;
+        }
+
+        if (this._isAboutWindow) {
+            this._setDimmed(false);
+            this._sampleTitlebar();
             return;
         }
 
@@ -699,17 +745,29 @@ class TrafficLightOverlay {
         // subtract the actor's buffer position here. Mutter intersects the
         // clip with the actor's own buffer rect, and GNOME Shell's
         // windowManager.js passes oldFrameRect the same way.
-        const sampleWidth = 24;
-        const sampleHeight = 8;
+        const about = this._isAboutWindow;
+        const sampleWidth = about ? ABOUT_COVER_WIDTH : 24;
+        const sampleHeight = about ? ABOUT_SAMPLE_HEIGHT : 8;
         const maskWidth = this._effectiveInputWidth(rect);
-        const sampleX = rect.x + rect.width - maskWidth - 40;
-        const sampleY = rect.y + 10;
+        // For the "关于" window sample the same columns as the cover patch,
+        // a few pixels above the dots, so the painted color matches the
+        // gradient directly behind the native minimize glyph.
+        const sampleX = about
+            ? rect.x + rect.width - ABOUT_COVER_RIGHT
+            : rect.x + rect.width - maskWidth - 40;
+        const sampleY = about
+            ? rect.y + ABOUT_SAMPLE_TOP
+            : rect.y + 10;
 
-        // Keep the sample inside the native titlebar, well to the left of
-        // our own mask so the mask background cannot pollute the result.
-        if (rect.width < maskWidth + sampleWidth + 80 ||
+        if (about) {
+            if (rect.width < ABOUT_COVER_RIGHT + sampleWidth + 8 ||
+                rect.height < ABOUT_SAMPLE_TOP + sampleHeight + 8)
+                return;
+        } else if (rect.width < maskWidth + sampleWidth + 80 ||
             rect.height < sampleHeight + 20 ||
             sampleX < rect.x + 8) {
+            // Keep the sample inside the native titlebar, well to the left
+            // of our own mask so the mask background cannot pollute it.
             return;
         }
 
@@ -761,6 +819,10 @@ class TrafficLightOverlay {
                 return;
 
             const values = [];
+            let red = 0;
+            let green = 0;
+            let blue = 0;
+            let count = 0;
             for (let y = 0; y < height; y++) {
                 for (let x = 0; x < width; x++) {
                     const offset = y * stride + x * channels;
@@ -770,10 +832,29 @@ class TrafficLightOverlay {
                         (pixels[offset] +
                          pixels[offset + 1] +
                          pixels[offset + 2]) / 3);
+                    red += pixels[offset];
+                    green += pixels[offset + 1];
+                    blue += pixels[offset + 2];
+                    count++;
                 }
             }
-            if (values.length === 0)
+            if (values.length === 0 || count === 0)
                 return;
+
+            if (about) {
+                if (this._aboutCover) {
+                    this._aboutCoverColor = [
+                        Math.round(red / count),
+                        Math.round(green / count),
+                        Math.round(blue / count),
+                    ];
+                    this._aboutCover.set_style(
+                        `background-color: rgb(${this._aboutCoverColor[0]}, ` +
+                        `${this._aboutCoverColor[1]}, ` +
+                        `${this._aboutCoverColor[2]});`);
+                }
+                return;
+            }
 
             values.sort((a, b) => a - b);
             const median = values[Math.floor(values.length / 2)];
@@ -902,16 +983,15 @@ class TrafficLightOverlay {
         // close but no maximize. Lay out only the visible dots so the group
         // stays right-aligned without leaving holes.
         //
-        // The About window's native buttons are 36px apart and sit slightly
-        // higher than QQ's normal titlebar. Match that spacing and vertical
-        // position so the opaque dots fully cover the native icons.
+        // Keep the normal 24px spacing so the two dots read the same as the
+        // three-button titlebars. The About window's native buttons sit a
+        // little higher, so only the vertical margin differs.
         let visibleCount = this._buttons.length;
         this._groupStep = this._buttonSize;
         if (this._isLoginWindow) {
             visibleCount = 1;
         } else if (this._isAboutWindow) {
             visibleCount = 2;
-            this._groupStep = 36;
             this._topMargin = 8;
         }
         this._groupWidth = this._buttonSize +
@@ -931,6 +1011,14 @@ class TrafficLightOverlay {
         this._inputActor.set_size(
             Math.max(1, this._maskWidth),
             this._inputHeight);
+
+        this._aboutCover.visible = this._isAboutWindow;
+        if (this._isAboutWindow) {
+            this._aboutCover.set_position(
+                this._maskWidth - ABOUT_COVER_RIGHT,
+                ABOUT_COVER_TOP - this._maskTop);
+            this._aboutCover.set_size(ABOUT_COVER_WIDTH, ABOUT_COVER_HEIGHT);
+        }
 
         const groupX = this._maskWidth - this._rightMargin - this._groupWidth;
 
@@ -1088,18 +1176,19 @@ class TrafficLightOverlay {
                     this._maskTop + this._buttonY
                 );
             } else {
-                // On the About window the visible dots are spaced further
-                // apart than the button width. Widen the transparent hit
-                // area to the full step so the native control's hover area
-                // cannot peek through the gap between the dots.
+                // The About window's native minimize glyph (and its hover
+                // area) sits left of the yellow dot. Start the transparent
+                // hit area at the cover patch's left edge so pointer motion
+                // there cannot reach QQ's own button.
+                const coverX = this._maskWidth - ABOUT_COVER_RIGHT;
+                const x = this._isAboutWindow
+                    ? Math.min(inputGroupX, coverX)
+                    : inputGroupX + inputSlot * this._groupStep;
                 const width = this._isAboutWindow
-                    ? this._groupStep
+                    ? inputGroupX + this._groupStep - x
                     : this._buttonSize;
-                button.set_size(width, this._buttonSize);
-                button.set_position(
-                    inputGroupX + inputSlot * this._groupStep,
-                    this._maskTop + this._buttonY
-                );
+                button.set_size(Math.max(1, width), this._buttonSize);
+                button.set_position(x, this._maskTop + this._buttonY);
             }
             inputSlot++;
         });
