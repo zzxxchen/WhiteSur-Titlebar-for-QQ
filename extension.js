@@ -188,6 +188,18 @@ class TrafficLightOverlay {
             });
 
             button.connect('notify::hover', () => this._syncHover());
+            // A stale St.Button.hover can make "notify::hover" silent on the
+            // first real pointer enter after a minimize/restore. The crossing
+            // events always fire, so use them to re-derive the visual state;
+            // connect_after runs once St.Button has updated its own hover.
+            button.connect_after('enter-event', () => {
+                this._syncHover();
+                return Clutter.EVENT_PROPAGATE;
+            });
+            button.connect_after('leave-event', () => {
+                this._syncHover();
+                return Clutter.EVENT_PROPAGATE;
+            });
             button.connect('notify::pressed', () => this._syncPressed(index));
             button.connect('clicked', () => this._activate(action));
             this._inputActor.add_child(button);
@@ -893,7 +905,13 @@ class TrafficLightOverlay {
         if (this._destroyed)
             return;
 
-        const hovered = this._inputButtons.findIndex(button => button.hover);
+        // St.Button.hover can stay stale when the window is minimized or a
+        // compositor grab swallows the pointer, then be re-asserted when the
+        // input layer is shown again. Only treat a button as hovered when
+        // the pointer is actually inside its current stage rectangle, so a
+        // restored window does not show a hover dot under the dock cursor.
+        const hovered = this._inputButtons.findIndex((button, index) =>
+            button.hover && this._pointerOverInput(index));
 
         this._buttons.forEach((button, index) => {
             if (index === hovered)
@@ -901,6 +919,27 @@ class TrafficLightOverlay {
             else
                 button.remove_style_pseudo_class('hover');
         });
+    }
+
+    _pointerOverInput(index) {
+        const button = this._inputButtons[index];
+        if (!this._inputActor.visible || !button.visible)
+            return false;
+
+        let x, y, width, height;
+        try {
+            [x, y] = button.get_transformed_position();
+            [width, height] = button.get_transformed_size();
+        } catch {
+            return button.hover;
+        }
+
+        if (width <= 0 || height <= 0)
+            return false;
+
+        const [pointerX, pointerY] = global.get_pointer();
+        return pointerX >= x && pointerX < x + width &&
+            pointerY >= y && pointerY < y + height;
     }
 
     _syncPressed(index) {
@@ -1313,10 +1352,15 @@ class TrafficLightOverlay {
             !this._overviewActive;
         this._inputActor.visible = inputVisible;
 
-        if (!inputVisible)
+        if (!inputVisible) {
             this._clearInputState();
-        else
+        } else {
             this._syncInputInteractivity();
+            // Re-derive the visual hover from the real pointer position after
+            // a minimize/restore, when St.Button may still report the state
+            // it had before the window was hidden.
+            this._syncHover();
+        }
 
         if (visualVisible) {
             this.raise();
