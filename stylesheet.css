@@ -85,14 +85,20 @@
     background-color: transparent;
 }
 
-/* Small background-colored patch over QQ's native minimize glyph, which
- * would otherwise peek out left of the yellow dot. extension.js fills the
- * color from the surrounding gradient at runtime. */
+/* Small background-colored patches over QQ's native minimize and close
+ * glyphs. extension.js fills the color from the surrounding gradient at
+ * runtime. */
 .qq-wsl-about-cover {
     background-color: transparent;
 }
 
-/* 24px hit area; the 16px icon is right-aligned inside it. */
+/* Left-side traffic-light layer: transparent so QQ's own titlebar
+ * background shows through around the dots. */
+.qq-wsl-controls {
+    background-color: transparent;
+}
+
+/* 24px hit area; the 16px icon is left-aligned inside it. */
 .qq-wsl-button {
     background-color: transparent;
     border: none;
