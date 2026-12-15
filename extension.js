@@ -1110,7 +1110,8 @@ class TrafficLightOverlay {
         this._dotSize = 16;
         this._dotGap = 8;
         this._rightMargin = 12;
-        this._topMargin = 11;
+        // Dot top: (40px titlebar - 16px dot) / 2 = 12, centering the dots.
+        this._topMargin = 12;
         this._maskWidth = 150;
         this._maskHeight = 28;
         this._inputHeight = 48;
