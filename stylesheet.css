@@ -73,6 +73,17 @@
     background-color: #090909;
 }
 
+/* On settings windows the left sidebar header is white in light mode
+ * (and dark in dark mode), while the right pane is #f5f5f5. Keep the
+ * left-side controls transparent so they match the sidebar, while the
+ * right cover still matches the right pane and hides native controls. */
+.qq-wsl-strip.qq-wsl-controls.qq-wsl-panel,
+.qq-wsl-strip.qq-wsl-controls.qq-wsl-panel.qq-wsl-dimmed,
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-controls.qq-wsl-panel,
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-controls.qq-wsl-panel.qq-wsl-dimmed {
+    background-color: transparent;
+}
+
 /* QQ's "关于 QQ" window paints its own purple gradient behind the native
  * titlebar. Like the login layout, use a transparent strip so the traffic
  * lights sit directly on that background instead of a gray bar that does
