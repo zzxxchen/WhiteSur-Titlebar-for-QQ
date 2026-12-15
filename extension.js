@@ -1135,8 +1135,6 @@ class TrafficLightOverlay {
         }
 
         this._buttonSize = this._dotSize + this._dotGap;
-        // The left controls mirror the right-edge margin.
-        this._leftMargin = this._rightMargin;
 
         // Login only has the close dot; the "关于" window has minimize and
         // close but no maximize. Lay out only the visible dots so the group
@@ -1153,6 +1151,9 @@ class TrafficLightOverlay {
             visibleCount = 2;
             this._topMargin = 8;
         }
+        // Keep the gap from the left window edge equal to the gap from
+        // the top edge for every window kind.
+        this._leftMargin = this._topMargin;
         this._groupWidth = this._buttonSize +
             Math.max(0, visibleCount - 1) * this._groupStep;
         this._leftMaskWidth = LEFT_MASK_WIDTH;
