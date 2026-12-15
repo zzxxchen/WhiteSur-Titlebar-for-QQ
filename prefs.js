@@ -13,7 +13,7 @@ export default class QQWhiteSurLightsPreferences extends ExtensionPreferences {
 
         const appearancePage = new Adw.PreferencesPage({
             title: '外观',
-            icon_name: 'preferences-desktop-theme-symbolic',
+            icon_name: 'preferences-desktop-appearance-symbolic',
         });
         window.add(appearancePage);
 
@@ -48,7 +48,7 @@ export default class QQWhiteSurLightsPreferences extends ExtensionPreferences {
 
         const page = new Adw.PreferencesPage({
             title: '窗口匹配',
-            icon_name: 'preferences-system-windows-symbolic',
+            icon_name: 'focus-windows-symbolic',
         });
         window.add(page);
 
