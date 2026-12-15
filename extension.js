@@ -8,13 +8,16 @@ import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
-// Left-side traffic lights follow the macOS / WhiteSur order: close,
-// minimize, maximize (red, yellow, green).
 const BUTTONS = [
     {styleClass: 'qq-wsl-close', action: 'close'},
     {styleClass: 'qq-wsl-min', action: 'minimize'},
     {styleClass: 'qq-wsl-max', action: 'maximize'},
 ];
+
+// Left side follows the macOS / WhiteSur order (red, yellow, green);
+// right side keeps the original QQ / WhiteSur order (yellow, green, red).
+const BUTTON_ORDER_LEFT = ['close', 'minimize', 'maximize'];
+const BUTTON_ORDER_RIGHT = ['minimize', 'maximize', 'close'];
 
 // QQ's image viewer has a flat #131313 titlebar that is 31-32px tall.
 // Match it exactly and keep the mask inside it, otherwise a lighter bar
@@ -27,6 +30,10 @@ const IMAGE_VIEWER_TOP_MARGIN = 8;
 // Left-side cover widens the strip enough to hide QQ's logo, avatar,
 // nickname, and "编辑个性签名" text under the traffic lights.
 const LEFT_MASK_WIDTH = 256;
+
+// Keep a drag hit area a few pixels away from the traffic lights so a
+// press near a dot is not mistaken for the start of a window drag.
+const DRAG_BUTTON_GAP = 4;
 
 // QQ's "关于" window paints its own minimize and close glyphs inside the
 // client area on the right. With the traffic lights moved to the left, both
@@ -64,8 +71,10 @@ const DIM_SAMPLE_MIN_INTERVAL_MS = 200;
 const DIM_SAMPLE_DELAY_MS = 50;
 
 class TrafficLightOverlay {
-    constructor(metaWindow) {
+    constructor(metaWindow, controlsSide = 'left') {
         this._metaWindow = metaWindow;
+        this._controlsSide = controlsSide === 'right' ? 'right' : 'left';
+        this._isLeft = this._controlsSide === 'left';
         this._windowActor = metaWindow.get_compositor_private();
         this._destroyed = false;
         this._closing = false;
@@ -131,11 +140,12 @@ class TrafficLightOverlay {
         });
         this._actor.add_child(this._aboutCloseCover);
 
-        // Left-side controls use the same titlebar-colored strip (transparent
-        // on the "关于" window) so QQ's own logo, avatar, nickname, and
-        // signature are hidden behind it.
+        // Traffic-light controls use the same titlebar-colored strip
+        // (transparent on the "关于" window). On the left it also hides QQ's
+        // logo, avatar, nickname, and signature behind it.
         this._controlsActor = new St.Widget({
-            style_class: 'qq-wsl-strip qq-wsl-controls',
+            style_class: `qq-wsl-strip qq-wsl-controls ` +
+                `qq-wsl-controls-${this._controlsSide}`,
             reactive: false,
             can_focus: false,
             x_expand: false,
@@ -190,7 +200,7 @@ class TrafficLightOverlay {
         this._controlsAlignConstraint = new Clutter.AlignConstraint({
             source: this._windowActor,
             align_axis: Clutter.AlignAxis.X_AXIS,
-            factor: 0.0,
+            factor: this._isLeft ? 0.0 : 1.0,
         });
         this._controlsContainer.add_constraint(this._controlsAlignConstraint);
         // The compositor can destroy the surface (and with it our visual
@@ -203,9 +213,10 @@ class TrafficLightOverlay {
 
         // Input layers: shell actors in windowGroup do not reliably block the
         // native button hover/clicks, so use transparent actors in uiGroup.
-        // The right actor blocks QQ's native controls; the left actor holds
-        // the custom traffic-light buttons. Both are shown only while the QQ
-        // window is focused.
+        // The right actor blocks QQ's native controls (and holds the custom
+        // buttons when they are on the right); the left actor holds them
+        // when they are on the left. Both are shown only while the QQ window
+        // is focused.
         this._inputActor = new St.Widget({
             style_class: 'qq-wsl-input',
             reactive: true,
@@ -250,6 +261,10 @@ class TrafficLightOverlay {
             (_actor, event) => this._onInputPress(event));
         this._leftInputActor.add_child(this._leftDragActor);
 
+        this._buttonInputActor = this._isLeft
+            ? this._leftInputActor
+            : this._inputActor;
+
         this._inputButtons = BUTTONS.map(({action}, index) => {
             const button = new St.Button({
                 style_class: 'qq-wsl-input-button',
@@ -275,7 +290,7 @@ class TrafficLightOverlay {
             });
             button.connect('notify::pressed', () => this._syncPressed(index));
             button.connect('clicked', () => this._activate(action));
-            this._leftInputActor.add_child(button);
+            this._buttonInputActor.add_child(button);
             return button;
         });
 
@@ -696,6 +711,35 @@ class TrafficLightOverlay {
         return true;
     }
 
+    _orderedButtonIndices() {
+        const actions = this._isLeft ? BUTTON_ORDER_LEFT : BUTTON_ORDER_RIGHT;
+        return actions
+            .map(action => BUTTONS.findIndex(button => button.action === action))
+            .filter(index => index >= 0 && this._isButtonVisible(index));
+    }
+
+    _pointerOverInput(index) {
+        const button = this._inputButtons[index];
+        if (!this._buttonInputActor || !this._buttonInputActor.visible ||
+            !button.visible)
+            return false;
+
+        let x, y, width, height;
+        try {
+            [x, y] = button.get_transformed_position();
+            [width, height] = button.get_transformed_size();
+        } catch {
+            return button.hover;
+        }
+
+        if (width <= 0 || height <= 0)
+            return false;
+
+        const [pointerX, pointerY] = global.get_pointer();
+        return pointerX >= x && pointerX < x + width &&
+            pointerY >= y && pointerY < y + height;
+    }
+
     _syncButtonVisibility() {
         if (this._destroyed)
             return;
@@ -1037,27 +1081,6 @@ class TrafficLightOverlay {
         });
     }
 
-    _pointerOverInput(index) {
-        const button = this._inputButtons[index];
-        if (!this._leftInputActor.visible || !button.visible)
-            return false;
-
-        let x, y, width, height;
-        try {
-            [x, y] = button.get_transformed_position();
-            [width, height] = button.get_transformed_size();
-        } catch {
-            return button.hover;
-        }
-
-        if (width <= 0 || height <= 0)
-            return false;
-
-        const [pointerX, pointerY] = global.get_pointer();
-        return pointerX >= x && pointerX < x + width &&
-            pointerY >= y && pointerY < y + height;
-    }
-
     _syncPressed(index) {
         if (this._destroyed)
             return;
@@ -1138,7 +1161,7 @@ class TrafficLightOverlay {
 
         // Login only has the close dot; the "关于" window has minimize and
         // close but no maximize. Lay out only the visible dots so the group
-        // stays left-aligned without leaving holes.
+        // stays aligned to the chosen side without leaving holes.
         //
         // Keep the normal 24px spacing so the two dots read the same as the
         // three-button titlebars. The About window's native buttons sit a
@@ -1171,7 +1194,9 @@ class TrafficLightOverlay {
             this._maskHeight);
         this._applyMaskStyle();
         this._controlsActor.set_size(
-            Math.max(1, this._leftMaskWidth - this._maskInset),
+            Math.max(1, (this._isLeft
+                ? this._leftMaskWidth
+                : this._maskWidth) - this._maskInset),
             this._maskHeight);
         this._inputActor.set_size(
             Math.max(1, this._maskWidth),
@@ -1181,51 +1206,49 @@ class TrafficLightOverlay {
             this._inputHeight);
 
         this._aboutCover.visible = this._isAboutWindow;
-        this._aboutCloseCover.visible = this._isAboutWindow;
+        this._aboutCloseCover.visible = this._isAboutWindow && this._isLeft;
         if (this._isAboutWindow) {
             this._aboutCover.set_position(
                 this._maskWidth - ABOUT_COVER_RIGHT,
                 ABOUT_COVER_TOP - this._maskTop);
             this._aboutCover.set_size(ABOUT_COVER_WIDTH, ABOUT_COVER_HEIGHT);
-            this._aboutCloseCover.set_position(
-                this._maskWidth - ABOUT_CLOSE_COVER_RIGHT,
-                ABOUT_CLOSE_COVER_TOP - this._maskTop);
-            this._aboutCloseCover.set_size(
-                ABOUT_CLOSE_COVER_WIDTH, ABOUT_CLOSE_COVER_HEIGHT);
+            if (this._isLeft) {
+                this._aboutCloseCover.set_position(
+                    this._maskWidth - ABOUT_CLOSE_COVER_RIGHT,
+                    ABOUT_CLOSE_COVER_TOP - this._maskTop);
+                this._aboutCloseCover.set_size(
+                    ABOUT_CLOSE_COVER_WIDTH, ABOUT_CLOSE_COVER_HEIGHT);
+            }
         }
 
-        const groupX = this._leftMargin;
+        const groupX = this._isLeft
+            ? this._leftMargin
+            : this._maskWidth - this._rightMargin - this._groupWidth;
+        const iconX = this._isLeft ? 0 : this._buttonSize - this._dotSize;
 
-        let visualSlot = 0;
         this._buttons.forEach((button, index) => {
             button.set_size(this._buttonSize, this._buttonSize);
 
             const icon = this._icons[index];
             icon.set_size(this._dotSize, this._dotSize);
             icon.set_position(
-                0,
+                iconX,
                 Math.round((this._buttonSize - this._dotSize) / 2)
             );
             icon.set_style(`background-size: ${this._dotSize}px ${this._dotSize}px;`);
-
-            if (this._isButtonVisible(index)) {
-                button.set_position(
-                    groupX + visualSlot * this._groupStep, buttonY);
-                visualSlot++;
-            }
         });
 
-        let inputSlot = 0;
-        this._inputButtons.forEach((button, index) => {
-            if (!this._isButtonVisible(index))
-                return;
+        const ordered = this._orderedButtonIndices();
+        ordered.forEach((index, slot) => {
+            this._buttons[index].set_position(
+                groupX + slot * this._groupStep, buttonY);
 
-            button.set_size(this._buttonSize, this._buttonSize);
-            button.set_position(
-                groupX + inputSlot * this._groupStep,
+            const input = this._inputButtons[index];
+            input.set_size(this._buttonSize, this._buttonSize);
+            input.set_position(
+                groupX + slot * this._groupStep,
                 this._maskTop + buttonY
             );
-            inputSlot++;
         });
 
         this._syncButtonVisibility();
@@ -1296,14 +1319,26 @@ class TrafficLightOverlay {
             // pushes the actor past the window edge only while resizing.
             this._actor.set_position(extraRight, 0);
 
-            const leftWidth = this._effectiveLeftWidth(rect);
-            this._controlsContainer.set_width(
-                Math.max(1, leftWidth + shadowLeft));
-            this._controlsContainer.set_height(this._maskHeight);
-            this._controlsContainer.set_y(frameTop + this._maskTop);
-            this._controlsActor.set_size(
-                Math.max(1, leftWidth - this._maskInset), this._maskHeight);
-            this._controlsActor.set_position(shadowLeft, 0);
+            if (this._isLeft) {
+                const leftWidth = this._effectiveLeftWidth(rect);
+                this._controlsContainer.set_width(
+                    Math.max(1, leftWidth + shadowLeft));
+                this._controlsContainer.set_height(this._maskHeight);
+                this._controlsContainer.set_y(frameTop + this._maskTop);
+                this._controlsActor.set_size(
+                    Math.max(1, leftWidth - this._maskInset),
+                    this._maskHeight);
+                this._controlsActor.set_position(shadowLeft, 0);
+            } else {
+                this._controlsContainer.set_width(
+                    Math.max(1, extendedWidth + shadowRight));
+                this._controlsContainer.set_height(this._maskHeight);
+                this._controlsContainer.set_y(frameTop + this._maskTop);
+                this._controlsActor.set_size(
+                    Math.max(1, extendedWidth - this._maskInset),
+                    this._maskHeight);
+                this._controlsActor.set_position(extraRight, 0);
+            }
         }
 
         // The right input layer is invisible, so it can cover the full width
@@ -1320,59 +1355,103 @@ class TrafficLightOverlay {
             Math.max(1, leftInputWidth), this._inputHeight);
         this._leftInputActor.set_position(Math.round(rect.x), rect.y);
 
-        const visualGroupX = this._leftMargin;
         const buttonY = Math.round((this._maskHeight - this._buttonSize) / 2);
+        const ordered = this._orderedButtonIndices();
 
-        // The right-hand native controls are covered by the transparent
-        // blocker; let dragging work anywhere on that covered strip. Login
-        // windows are not draggable through this layer.
-        const dragWidth = inputWidth + extraLeft + extraRight;
-        this._dragActor.set_size(
-            Math.max(1, dragWidth),
-            Math.max(1, this._maskHeight));
-        this._dragActor.set_position(0, this._maskTop);
-        this._dragActor.visible = !this._isLoginWindow && dragWidth > 0;
+        if (this._isLeft) {
+            const visualGroupX = this._leftMargin;
 
-        const leftDragX = this._leftMargin + this._groupWidth;
-        const leftDragWidth = leftInputWidth - leftDragX;
-        this._leftDragActor.set_size(
-            Math.max(1, leftDragWidth),
-            Math.max(1, this._maskHeight));
-        this._leftDragActor.set_position(leftDragX, this._maskTop);
-        this._leftDragActor.visible =
-            !this._isLoginWindow && leftDragWidth > 0;
+            // The right-hand native controls are covered by the transparent
+            // blocker; let dragging work anywhere on that covered strip.
+            // Login windows are not draggable through this layer.
+            const dragWidth = inputWidth + extraLeft + extraRight;
+            this._dragActor.set_size(
+                Math.max(1, dragWidth),
+                Math.max(1, this._maskHeight));
+            this._dragActor.set_position(0, this._maskTop);
+            this._dragActor.visible = !this._isLoginWindow && dragWidth > 0;
 
-        let visualSlot = 0;
-        this._buttons.forEach((button, index) => {
-            if (!this._isButtonVisible(index))
-                return;
+            const leftDragX = this._leftMargin + this._groupWidth;
+            const leftDragWidth = leftInputWidth - leftDragX;
+            this._leftDragActor.set_size(
+                Math.max(1, leftDragWidth),
+                Math.max(1, this._maskHeight));
+            this._leftDragActor.set_position(leftDragX, this._maskTop);
+            this._leftDragActor.visible =
+                !this._isLoginWindow && leftDragWidth > 0;
 
-            button.set_position(
-                visualGroupX + visualSlot * this._groupStep, buttonY);
-            visualSlot++;
-        });
+            ordered.forEach((index, slot) => {
+                this._buttons[index].set_position(
+                    visualGroupX + slot * this._groupStep, buttonY);
 
-        let inputSlot = 0;
-        this._inputButtons.forEach((button, index) => {
-            if (!this._isButtonVisible(index))
-                return;
+                const input = this._inputButtons[index];
+                if (this._isLoginWindow) {
+                    // Keep the close hit area at the masked corner's edge;
+                    // the rest of the strip stays blocked by the container.
+                    input.set_size(
+                        Math.max(1, Math.min(44, leftInputWidth)),
+                        this._inputHeight);
+                    input.set_position(0, 0);
+                } else {
+                    input.set_size(this._buttonSize, this._buttonSize);
+                    input.set_position(
+                        this._leftMargin + slot * this._groupStep,
+                        this._maskTop + this._buttonY
+                    );
+                }
+            });
+        } else {
+            const visualGroupX = visualWidth + extraLeft -
+                this._rightMargin - this._groupWidth;
+            const inputGroupX = inputWidth + extraLeft -
+                this._rightMargin - this._groupWidth;
 
-            if (this._isLoginWindow) {
-                // Keep the close hit area at the masked corner's edge; the
-                // rest of the strip stays blocked by the input container.
-                button.set_size(
-                    Math.max(1, Math.min(44, leftInputWidth)),
-                    this._inputHeight);
-                button.set_position(0, 0);
-            } else {
-                button.set_size(this._buttonSize, this._buttonSize);
-                button.set_position(
-                    this._leftMargin + inputSlot * this._groupStep,
-                    this._maskTop + this._buttonY
-                );
-            }
-            inputSlot++;
-        });
+            // The drag surface ends before the traffic-light hit areas. It is
+            // hidden on the login window, where the close button fills the
+            // whole input layer.
+            const dragWidth = Math.max(0, inputGroupX - DRAG_BUTTON_GAP);
+            this._dragActor.set_size(
+                Math.max(1, dragWidth),
+                Math.max(1, this._maskHeight));
+            this._dragActor.set_position(0, this._maskTop);
+            this._dragActor.visible = !this._isLoginWindow && dragWidth > 0;
+            this._leftDragActor.set_size(1, 1);
+            this._leftDragActor.set_position(0, 0);
+            this._leftDragActor.visible = false;
+
+            ordered.forEach((index, slot) => {
+                this._buttons[index].set_position(
+                    visualGroupX + slot * this._groupStep, buttonY);
+
+                const input = this._inputButtons[index];
+                if (this._isLoginWindow) {
+                    input.set_size(
+                        Math.max(1, inputWidth + extraLeft + extraRight),
+                        this._inputHeight);
+                    input.set_position(0, 0);
+                } else if (BUTTONS[index].action === 'close') {
+                    const closeWidth = this._buttonSize + this._rightMargin +
+                        extraRight;
+                    input.set_size(
+                        Math.max(1, closeWidth), this._buttonSize);
+                    input.set_position(
+                        inputWidth + extraLeft - this._buttonSize -
+                            this._rightMargin,
+                        this._maskTop + this._buttonY
+                    );
+                } else {
+                    const coverX = this._maskWidth - ABOUT_COVER_RIGHT;
+                    const x = this._isAboutWindow
+                        ? Math.min(inputGroupX, coverX)
+                        : inputGroupX + slot * this._groupStep;
+                    const width = this._isAboutWindow
+                        ? inputGroupX + this._groupStep - x
+                        : this._buttonSize;
+                    input.set_size(Math.max(1, width), this._buttonSize);
+                    input.set_position(x, this._maskTop + this._buttonY);
+                }
+            });
+        }
 
         this._syncInputInteractivity();
     }
@@ -1439,10 +1518,12 @@ class TrafficLightOverlay {
         // input layer would expose QQ's native buttons in the remaining
         // area, so disable only the individual hit targets it actually
         // covers.
+        const buttonX = this._isLeft ? leftX : rightX;
+        const buttonY = this._isLeft ? leftY : rightY;
         for (const button of this._inputButtons) {
             const reactive = button.visible &&
                 !this._rectIsOccluded(
-                    rectFor(button, leftX, leftY), windows);
+                    rectFor(button, buttonX, buttonY), windows);
             button.reactive = reactive;
 
             if (!reactive) {
@@ -1503,7 +1584,7 @@ class TrafficLightOverlay {
             !this._metaWindow.minimized &&
             !this._overviewActive;
         this._inputActor.visible = inputVisible;
-        this._leftInputActor.visible = inputVisible;
+        this._leftInputActor.visible = inputVisible && this._isLeft;
 
         if (!inputVisible) {
             this._clearInputState();
@@ -1658,6 +1739,8 @@ export default class QQWhiteSurLightsExtension extends Extension {
 
         this._settingsConnections.push(
             this._settings.connect('changed::window-classes',
+                () => this._rebuildOverlays()),
+            this._settings.connect('changed::controls-position',
                 () => this._rebuildOverlays())
         );
 
@@ -1720,6 +1803,11 @@ export default class QQWhiteSurLightsExtension extends Extension {
         }
     }
 
+    _controlsSide() {
+        const value = this._settings?.get_string('controls-position');
+        return value === 'right' ? 'right' : 'left';
+    }
+
     _trackWindow(metaWindow) {
         if (!metaWindow || this._overlays.has(metaWindow))
             return;
@@ -1728,7 +1816,8 @@ export default class QQWhiteSurLightsExtension extends Extension {
             return;
 
         try {
-            const overlay = new TrafficLightOverlay(metaWindow);
+            const overlay = new TrafficLightOverlay(
+                metaWindow, this._controlsSide());
             overlay.onDestroyed = () => {
                 if (this._overlays.get(metaWindow) === overlay)
                     this._overlays.delete(metaWindow);

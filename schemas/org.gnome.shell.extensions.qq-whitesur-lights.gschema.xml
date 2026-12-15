@@ -7,5 +7,14 @@
       <summary>QQ 窗口类名</summary>
       <description>逗号分隔的窗口类名，不区分大小写。留空则匹配所有包含 qq 的窗口。</description>
     </key>
+    <key name="controls-position" type="s">
+      <default>'left'</default>
+      <choices>
+        <choice value="left"/>
+        <choice value="right"/>
+      </choices>
+      <summary>交通灯位置</summary>
+      <description>选择交通灯按钮位于窗口左侧还是右侧，默认左侧。</description>
+    </key>
   </schema>
 </schemalist>

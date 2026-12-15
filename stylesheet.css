@@ -74,13 +74,13 @@
 }
 
 /* On settings windows the left sidebar header is white in light mode
- * (and dark in dark mode), while the right pane is #f5f5f5. Keep the
- * left-side controls transparent so they match the sidebar, while the
- * right cover still matches the right pane and hides native controls. */
-.qq-wsl-strip.qq-wsl-controls.qq-wsl-panel,
-.qq-wsl-strip.qq-wsl-controls.qq-wsl-panel.qq-wsl-dimmed,
-.qq-wsl-strip.qq-wsl-dark.qq-wsl-controls.qq-wsl-panel,
-.qq-wsl-strip.qq-wsl-dark.qq-wsl-controls.qq-wsl-panel.qq-wsl-dimmed {
+ * (and dark in dark mode), while the right pane is #f5f5f5. When the
+ * traffic lights are on the left, keep that controls strip transparent
+ * so it matches the sidebar. On the right it keeps the panel color. */
+.qq-wsl-strip.qq-wsl-controls-left.qq-wsl-panel,
+.qq-wsl-strip.qq-wsl-controls-left.qq-wsl-panel.qq-wsl-dimmed,
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-controls-left.qq-wsl-panel,
+.qq-wsl-strip.qq-wsl-dark.qq-wsl-controls-left.qq-wsl-panel.qq-wsl-dimmed {
     background-color: transparent;
 }
 

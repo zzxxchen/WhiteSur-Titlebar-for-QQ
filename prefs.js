@@ -11,6 +11,41 @@ export default class QQWhiteSurLightsPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
 
+        const appearancePage = new Adw.PreferencesPage({
+            title: '外观',
+            icon_name: 'preferences-desktop-theme-symbolic',
+        });
+        window.add(appearancePage);
+
+        const positionGroup = new Adw.PreferencesGroup({
+            title: '交通灯位置',
+            description: '选择交通灯按钮显示在窗口左侧还是右侧，默认左侧。',
+        });
+        appearancePage.add(positionGroup);
+
+        const positionRow = new Adw.ComboRow({
+            title: '按钮位置',
+            model: Gtk.StringList.new(['左侧', '右侧']),
+        });
+        positionRow.selected =
+            settings.get_string('controls-position') === 'right' ? 1 : 0;
+        positionRow.connect('notify::selected', () => {
+            const value = positionRow.selected === 1 ? 'right' : 'left';
+            if (value !== settings.get_string('controls-position'))
+                settings.set_string('controls-position', value);
+        });
+        positionGroup.add(positionRow);
+
+        const positionSettingsId =
+            settings.connect('changed::controls-position', () => {
+                const selected =
+                    settings.get_string('controls-position') === 'right'
+                        ? 1
+                        : 0;
+                if (positionRow.selected !== selected)
+                    positionRow.selected = selected;
+            });
+
         const page = new Adw.PreferencesPage({
             title: '窗口匹配',
             icon_name: 'preferences-system-windows-symbolic',
@@ -78,6 +113,7 @@ export default class QQWhiteSurLightsPreferences extends ExtensionPreferences {
         window.connect('destroy', () => {
             cancelCommit();
             settings.disconnect(settingsId);
+            settings.disconnect(positionSettingsId);
         });
 
         windowGroup.add(classesRow);
