@@ -24,6 +24,10 @@ const IMAGE_VIEWER_MASK_HEIGHT = 32;
 const IMAGE_VIEWER_INPUT_HEIGHT = 32;
 const IMAGE_VIEWER_TOP_MARGIN = 8;
 
+// Left-side cover widens the strip enough to hide QQ's logo, avatar,
+// nickname, and "编辑个性签名" text under the traffic lights.
+const LEFT_MASK_WIDTH = 256;
+
 // QQ's "关于" window paints its own minimize and close glyphs inside the
 // client area on the right. With the traffic lights moved to the left, both
 // native glyphs need patches of the surrounding background; the color is
@@ -127,11 +131,11 @@ class TrafficLightOverlay {
         });
         this._actor.add_child(this._aboutCloseCover);
 
-        // Left-side controls: transparent so QQ's own titlebar background
-        // (including the "关于" and login gradients) shows through around
-        // the dots.
+        // Left-side controls use the same titlebar-colored strip (transparent
+        // on the "关于" window) so QQ's own logo, avatar, nickname, and
+        // signature are hidden behind it.
         this._controlsActor = new St.Widget({
-            style_class: 'qq-wsl-controls',
+            style_class: 'qq-wsl-strip qq-wsl-controls',
             reactive: false,
             can_focus: false,
             x_expand: false,
@@ -233,6 +237,18 @@ class TrafficLightOverlay {
             y_expand: false,
         });
         this._connect(this._leftInputActor, 'destroy', () => this.destroy());
+
+        // Empty part of the left mask still drags the window and blocks
+        // clicks from reaching QQ's hidden avatar/signature area.
+        this._leftDragActor = new St.Widget({
+            reactive: true,
+            can_focus: false,
+            x_expand: false,
+            y_expand: false,
+        });
+        this._connect(this._leftDragActor, 'button-press-event',
+            (_actor, event) => this._onInputPress(event));
+        this._leftInputActor.add_child(this._leftDragActor);
 
         this._inputButtons = BUTTONS.map(({action}, index) => {
             const button = new St.Button({
@@ -1083,7 +1099,8 @@ class TrafficLightOverlay {
         if (this._destroyed)
             return;
 
-        this._actor.set_style(`border-radius: ${this._cornerRadius}px;`);
+        for (const actor of [this._actor, this._controlsActor])
+            actor.set_style(`border-radius: ${this._cornerRadius}px;`);
     }
 
     syncMetrics() {
@@ -1137,10 +1154,8 @@ class TrafficLightOverlay {
         }
         this._groupWidth = this._buttonSize +
             Math.max(0, visibleCount - 1) * this._groupStep;
-        this._leftVisualWidth = this._leftMargin + this._groupWidth;
-        this._leftInputWidth = this._isLoginWindow
-            ? Math.max(44, this._leftVisualWidth)
-            : this._leftVisualWidth;
+        this._leftMaskWidth = LEFT_MASK_WIDTH;
+        this._leftInputWidth = this._leftMaskWidth;
 
         const buttonY = Math.max(0,
             Math.round((this._maskHeight - this._buttonSize) / 2));
@@ -1154,7 +1169,7 @@ class TrafficLightOverlay {
             this._maskHeight);
         this._applyMaskStyle();
         this._controlsActor.set_size(
-            Math.max(1, this._leftVisualWidth),
+            Math.max(1, this._leftMaskWidth - this._maskInset),
             this._maskHeight);
         this._inputActor.set_size(
             Math.max(1, this._maskWidth),
@@ -1233,7 +1248,7 @@ class TrafficLightOverlay {
     }
 
     _effectiveLeftWidth(rect) {
-        return Math.min(this._leftVisualWidth, rect.width);
+        return Math.min(this._leftMaskWidth, rect.width);
     }
 
     _effectiveLeftInputWidth(rect) {
@@ -1285,7 +1300,7 @@ class TrafficLightOverlay {
             this._controlsContainer.set_height(this._maskHeight);
             this._controlsContainer.set_y(frameTop + this._maskTop);
             this._controlsActor.set_size(
-                Math.max(1, leftWidth), this._maskHeight);
+                Math.max(1, leftWidth - this._maskInset), this._maskHeight);
             this._controlsActor.set_position(shadowLeft, 0);
         }
 
@@ -1316,6 +1331,15 @@ class TrafficLightOverlay {
         this._dragActor.set_position(0, this._maskTop);
         this._dragActor.visible = !this._isLoginWindow && dragWidth > 0;
 
+        const leftDragX = this._leftMargin + this._groupWidth;
+        const leftDragWidth = leftInputWidth - leftDragX;
+        this._leftDragActor.set_size(
+            Math.max(1, leftDragWidth),
+            Math.max(1, this._maskHeight));
+        this._leftDragActor.set_position(leftDragX, this._maskTop);
+        this._leftDragActor.visible =
+            !this._isLoginWindow && leftDragWidth > 0;
+
         let visualSlot = 0;
         this._buttons.forEach((button, index) => {
             if (!this._isButtonVisible(index))
@@ -1332,11 +1356,10 @@ class TrafficLightOverlay {
                 return;
 
             if (this._isLoginWindow) {
-                // Cover the whole left input layer with the reactive close
-                // button. A transparent container alone does not reliably
-                // block pointer events outside its child buttons.
+                // Keep the close hit area at the masked corner's edge; the
+                // rest of the strip stays blocked by the input container.
                 button.set_size(
-                    Math.max(1, leftInputWidth),
+                    Math.max(1, Math.min(44, leftInputWidth)),
                     this._inputHeight);
                 button.set_position(0, 0);
             } else {
@@ -1429,6 +1452,9 @@ class TrafficLightOverlay {
         this._dragActor.reactive = this._dragActor.visible &&
             !this._rectIsOccluded(
                 rectFor(this._dragActor, rightX, rightY), windows);
+        this._leftDragActor.reactive = this._leftDragActor.visible &&
+            !this._rectIsOccluded(
+                rectFor(this._leftDragActor, leftX, leftY), windows);
     }
 
     syncVisibility() {

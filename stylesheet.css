@@ -92,12 +92,6 @@
     background-color: transparent;
 }
 
-/* Left-side traffic-light layer: transparent so QQ's own titlebar
- * background shows through around the dots. */
-.qq-wsl-controls {
-    background-color: transparent;
-}
-
 /* 24px hit area; the 16px icon is left-aligned inside it. */
 .qq-wsl-button {
     background-color: transparent;
